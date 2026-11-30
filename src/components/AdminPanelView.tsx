@@ -48,6 +48,7 @@ import {
 } from '../data/libraryData';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  formatGoogleSignInError,
   SECOND_BOOTSTRAPPED_ADMIN_EMAIL,
 } from '../lib/firebase';
 import {findDuplicateBooks, normalizeBookTitle} from '../lib/bookDedupe';
@@ -78,6 +79,7 @@ import {
   subscribeContactMessages,
   subscribeTelegramSettings,
   updateBookRecord,
+  updateDuaRecord,
   updateDuaSlideRecord,
 } from '../lib/firestoreService';
 import {
@@ -140,6 +142,7 @@ interface AdminPanelViewProps {
   authLoading: boolean;
   driveToken: string | null;
   onSignInGoogle: () => Promise<void>;
+  onConnectGoogleDrive?: () => Promise<void>;
   onSignOut: () => Promise<void>;
   books: BookItem[];
   categories: CategoryItem[];
@@ -191,6 +194,7 @@ export function AdminPanelView({
   authLoading,
   driveToken,
   onSignInGoogle,
+  onConnectGoogleDrive,
   onSignOut,
   books,
   categories,
@@ -344,6 +348,7 @@ export function AdminPanelView({
     'duas',
   );
   // Dua fields
+  const [editingDuaId, setEditingDuaId] = useState<string | null>(null);
   const [duaTitleMy, setDuaTitleMy] = useState('');
   const [duaTitleAr, setDuaTitleAr] = useState('');
   const [duaCategoryMy, setDuaCategoryMy] =
@@ -352,6 +357,7 @@ export function AdminPanelView({
   const [duaTranslit, setDuaTranslit] = useState('');
   const [duaMeaning, setDuaMeaning] = useState('');
   const [duaSource, setDuaSource] = useState('');
+  const [duaAudioUrl, setDuaAudioUrl] = useState('');
   // Video fields
   const [vidTitle, setVidTitle] = useState('');
   const [vidSpeaker, setVidSpeaker] = useState('');
@@ -641,12 +647,20 @@ export function AdminPanelView({
     try {
       await onSignInGoogle();
     } catch (err) {
-      showNotice(
-        'error',
-        err instanceof Error
-          ? err.message
-          : 'Google Sign-In မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။',
-      );
+      showNotice('error', formatGoogleSignInError(err));
+    } finally {
+      setIsConnectingAuth(false);
+    }
+  };
+
+  const handleConnectGoogleDrive = async () => {
+    setIsConnectingAuth(true);
+    setStatusBanner(null);
+    setDriveActivationUrl(null);
+    try {
+      await (onConnectGoogleDrive ? onConnectGoogleDrive() : onSignInGoogle());
+    } catch (err) {
+      showNotice('error', formatGoogleSignInError(err));
     } finally {
       setIsConnectingAuth(false);
     }
@@ -2431,7 +2445,7 @@ export function AdminPanelView({
             {!driveToken ? (
               <button
                 type="button"
-                onClick={handleGoogleLogin}
+                onClick={handleConnectGoogleDrive}
                 disabled={isConnectingAuth}
                 className="min-h-[42px] px-4 py-2 rounded-lg bg-[#B85338] hover:bg-[#9E452E] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors"
               >
@@ -2609,7 +2623,8 @@ export function AdminPanelView({
                 {!driveToken ? (
                   <button
                     type="button"
-                    onClick={handleGoogleLogin}
+                    onClick={handleConnectGoogleDrive}
+                    disabled={isConnectingAuth}
                     className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#C59B27] hover:bg-[#B2891B] text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
                   >
                     <HardDrive className="w-4 h-4" />
@@ -3154,7 +3169,7 @@ export function AdminPanelView({
                 </p>
                 <button
                   type="button"
-                  onClick={handleGoogleLogin}
+                  onClick={handleConnectGoogleDrive}
                   disabled={isConnectingAuth}
                   className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C59B27] hover:bg-[#B2891B] text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0"
                 >
@@ -3633,7 +3648,8 @@ export function AdminPanelView({
                 {!driveToken ? (
                   <button
                     type="button"
-                    onClick={handleGoogleLogin}
+                    onClick={handleConnectGoogleDrive}
+                    disabled={isConnectingAuth}
                     className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C59B27] text-white text-xs font-semibold"
                   >
                     Google Drive ချိတ်ဆက်ရန်
@@ -3842,24 +3858,49 @@ export function AdminPanelView({
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    const trimmedAudio = duaAudioUrl.trim();
+                    if (trimmedAudio && !isValidSafeHttpsUrl(trimmedAudio)) {
+                      showNotice(
+                        'error',
+                        'Audio Link သည် မှန်ကန်သော https:// URL ဖြစ်ရပါမည်။',
+                      );
+                      return;
+                    }
                     setIsSavingContent(true);
                     try {
-                      await createDuaRecord(user.uid, {
-                        titleMy: duaTitleMy,
-                        titleAr: duaTitleAr,
-                        categoryMy: duaCategoryMy,
-                        arabic: duaArabic,
-                        transliteration: duaTranslit,
-                        meaningMy: duaMeaning,
-                        source: duaSource,
-                      });
+                      if (editingDuaId) {
+                        await updateDuaRecord(editingDuaId, {
+                          titleMy: duaTitleMy,
+                          titleAr: duaTitleAr,
+                          categoryMy: duaCategoryMy,
+                          arabic: duaArabic,
+                          transliteration: duaTranslit,
+                          meaningMy: duaMeaning,
+                          source: duaSource,
+                          audioUrl: trimmedAudio,
+                        });
+                        showNotice('success', 'ဒိုအာကို ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ။');
+                      } else {
+                        await createDuaRecord(user.uid, {
+                          titleMy: duaTitleMy,
+                          titleAr: duaTitleAr,
+                          categoryMy: duaCategoryMy,
+                          arabic: duaArabic,
+                          transliteration: duaTranslit,
+                          meaningMy: duaMeaning,
+                          source: duaSource,
+                          audioUrl: trimmedAudio,
+                        });
+                        showNotice('success', 'ဒိုအာအသစ် ထည့်သွင်းပြီးပါပြီ။');
+                      }
+                      setEditingDuaId(null);
                       setDuaTitleMy('');
                       setDuaTitleAr('');
                       setDuaArabic('');
                       setDuaTranslit('');
                       setDuaMeaning('');
                       setDuaSource('');
-                      showNotice('success', 'ဒိုအာအသစ် ထည့်သွင်းပြီးပါပြီ။');
+                      setDuaAudioUrl('');
                     } catch (err) {
                       showNotice(
                         'error',
@@ -3873,9 +3914,29 @@ export function AdminPanelView({
                   }}
                   className="lg:col-span-5 bg-white dark:bg-[#0D1526] border border-[#E2E8E4] dark:border-[#1E2C4A] rounded-xl p-5 space-y-3"
                 >
-                  <h3 className="text-sm font-bold text-[#1A241E] dark:text-[#F1F5F9]">
-                    ဒိုအာအသစ် ထည့်သွင်းရန်
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#1A241E] dark:text-[#F1F5F9]">
+                      {editingDuaId ? 'ဒိုအာ ပြင်ဆင်ရန်' : 'ဒိုအာအသစ် ထည့်သွင်းရန်'}
+                    </h3>
+                    {editingDuaId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingDuaId(null);
+                          setDuaTitleMy('');
+                          setDuaTitleAr('');
+                          setDuaArabic('');
+                          setDuaTranslit('');
+                          setDuaMeaning('');
+                          setDuaSource('');
+                          setDuaAudioUrl('');
+                        }}
+                        className="text-xs font-semibold text-[#9B7417] dark:text-[#E2C792] hover:underline"
+                      >
+                        အသစ်ပြန်စရန်
+                      </button>
+                    )}
+                  </div>
                   <input
                     required
                     value={duaTitleMy}
@@ -3924,13 +3985,26 @@ export function AdminPanelView({
                     placeholder="ကျမ်းကိုး (ဥပမာ - စူရဟ် သွာဟာ)"
                     className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAF9] dark:bg-[#131E36] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] placeholder:text-[#64748B] rounded-lg"
                   />
+                  <input
+                    type="url"
+                    value={duaAudioUrl}
+                    onChange={(e) => setDuaAudioUrl(e.target.value)}
+                    placeholder="အသံဖိုင် Audio URL (https://... .mp3 / .m4a - Optional)"
+                    className="w-full min-h-[40px] px-3 py-2 text-xs font-mono bg-[#F8FAF9] dark:bg-[#131E36] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] placeholder:text-[#64748B] rounded-lg"
+                  />
                   <button
                     type="submit"
                     disabled={isSavingContent}
                     className="w-full min-h-[42px] rounded-lg bg-[#146B3A] hover:bg-[#0F522D] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{isSavingContent ? 'သိမ်းဆည်းနေပါသည်...' : 'ဒိုအာသိမ်းဆည်းရန်'}</span>
+                    <span>
+                      {isSavingContent
+                        ? 'သိမ်းဆည်းနေပါသည်...'
+                        : editingDuaId
+                          ? 'ပြင်ဆင်မှု သိမ်းဆည်းရန်'
+                          : 'ဒိုအာသိမ်းဆည်းရန်'}
+                    </span>
                   </button>
                 </form>
 
@@ -3946,24 +4020,46 @@ export function AdminPanelView({
                         className="py-3 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <p className="text-xs text-[#9B7417] dark:text-[#E2C792]">{d.categoryMy}</p>
+                          <p className="text-xs text-[#9B7417] dark:text-[#E2C792]">
+                            {d.categoryMy}
+                            {d.audioUrl ? ' · Audio ပါဝင်သည်' : ''}
+                          </p>
                           <p className="text-sm font-bold text-[#1A241E] dark:text-[#F1F5F9] truncate">
                             {d.titleMy}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingDelete({
-                              kind: 'dua',
-                              id: d.id,
-                              label: d.titleMy,
-                            })
-                          }
-                          className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/60"
-                        >
-                          ဖျက်ရန်
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDuaId(d.id);
+                              setDuaTitleMy(d.titleMy);
+                              setDuaTitleAr(d.titleAr || '');
+                              setDuaCategoryMy(d.categoryMy);
+                              setDuaArabic(d.arabic);
+                              setDuaTranslit(d.transliteration || '');
+                              setDuaMeaning(d.meaningMy);
+                              setDuaSource(d.source || '');
+                              setDuaAudioUrl(d.audioUrl || '');
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#D4DDD7] dark:border-[#263759] text-[#1E3A8A] dark:text-[#93C5FD] text-xs font-semibold hover:bg-[#EFF6FF] dark:hover:bg-[#1B2A4A]"
+                          >
+                            ပြင်ရန်
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: 'dua',
+                                id: d.id,
+                                label: d.titleMy,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/60"
+                          >
+                            ဖျက်ရန်
+                          </button>
+                        </div>
                       </div>
                     ))
                   )}
@@ -5600,7 +5696,7 @@ export function AdminPanelView({
                       </p>
                       <button
                         type="button"
-                        onClick={handleGoogleLogin}
+                        onClick={handleConnectGoogleDrive}
                         disabled={isConnectingAuth}
                         className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#C59B27] hover:bg-[#B2891B] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
                       >

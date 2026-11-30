@@ -99,7 +99,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'titleMy', 'titleAr', 'categoryMy', 'arabic', 'transliteration',
-        'meaningMy', 'source', 'createdByUid', 'createdAt', 'updatedAt'
+        'meaningMy', 'source', 'audioUrl', 'createdByUid', 'createdAt', 'updatedAt'
       ]) &&
       data.titleMy is string && data.titleMy.size() >= 1 && data.titleMy.size() <= 240 &&
       data.titleAr is string && data.titleAr.size() <= 240 &&
@@ -108,6 +108,7 @@ service cloud.firestore {
       data.transliteration is string && data.transliteration.size() <= 2000 &&
       data.meaningMy is string && data.meaningMy.size() >= 1 && data.meaningMy.size() <= 4000 &&
       data.source is string && data.source.size() <= 200 &&
+      (!('audioUrl' in data) || (data.audioUrl is string && (data.audioUrl == '' || isValidHttpsUrl(data.audioUrl)))) &&
       data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -439,7 +440,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'titleMy', 'titleAr', 'categoryMy', 'arabic', 'transliteration',
-          'meaningMy', 'source', 'updatedAt'
+          'meaningMy', 'source', 'audioUrl', 'updatedAt'
         ]);
       allow delete: if isValidId(duaId) && isAdmin();
     }

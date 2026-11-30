@@ -13,6 +13,7 @@ interface NavbarProps {
   pendingFatwaCount?: number;
   books: BookItem[];
   onOpenBook: (book: BookItem) => void;
+  onOpenBookChat?: () => void;
 }
 
 const ALL_NAV_ITEMS: {id: PageRoute; label: string}[] = [
@@ -37,6 +38,7 @@ export function Navbar({
   pendingFatwaCount = 0,
   books,
   onOpenBook,
+  onOpenBookChat,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -176,13 +178,28 @@ export function Navbar({
             <p className="text-xs sm:text-sm text-[#525E75] dark:text-[#94A3B8]">
               “{searchQuery.trim()}” နှင့် ကိုက်ညီသော စာအုပ် သို့မဟုတ် စာရေးသူ မတွေ့ရှိပါ။
             </p>
-            <button
-              type="button"
-              onClick={() => handleSelect('library')}
-              className="text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline"
-            >
-              စာကြည့်တိုက် စာအုပ်အားလုံး ကြည့်ရန်
-            </button>
+            <div className="flex items-center justify-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => handleSelect('library')}
+                className="text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline"
+              >
+                စာကြည့်တိုက် စာအုပ်အားလုံး ကြည့်ရန်
+              </button>
+              {onOpenBookChat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSearchOpen(false);
+                    setIsMobileSearchOpen(false);
+                    onOpenBookChat();
+                  }}
+                  className="text-xs font-semibold text-[#146B3A] dark:text-[#6EE7B7] hover:underline"
+                >
+                  AI ဖြင့် မေးမြန်းရှာဖွေရန်
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="max-h-[340px] overflow-y-auto divide-y divide-[#EDF1EE] dark:divide-[#1E2C4A]">

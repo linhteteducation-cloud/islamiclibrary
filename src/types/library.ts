@@ -90,6 +90,7 @@ export interface DuaItem {
   transliteration: string;
   meaningMy: string;
   source: string;
+  audioUrl?: string;
   createdByUid: string;
 }
 

@@ -10,6 +10,7 @@
 - `/publishedFatwas` contains zero PII and allows public reads, while only Admins can create/update/delete published answers.
 - `/fatwaCategories` allows public reads and strictly Admin-only writes/deletes.
 - `/duaSlides` allows public reads only for `published == true` slides and restricts `imageUrl` to `https://` or safe PNG/JPEG/WebP/GIF base64 payloads (`<= 850KB`), with Admin-only writes/deletes.
+- `/duas` allows optional `audioUrl` restricted strictly to empty string or valid `https://` URLs (`<= 500` chars).
 - `createdAt` and `uploadedByUid` / `createdByUid` are immutable after creation; `createdAt` and `updatedAt` must equal `request.time`.
 
 ## 2. Adversarial Test Payloads ("Dirty Dozen")

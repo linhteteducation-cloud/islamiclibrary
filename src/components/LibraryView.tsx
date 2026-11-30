@@ -9,7 +9,7 @@ import {
   Plus,
   Search,
   Shield,
-  SlidersHorizontal,
+  Sparkles,
   Trash2,
   User,
   X,
@@ -56,6 +56,7 @@ interface LibraryViewProps {
     categoryId: BookCategoryId,
   ) => Promise<void>;
   onOpenCategoryManager?: () => void;
+  onOpenBookChat?: () => void;
 }
 
 const MATERIAL_TYPES: MaterialType[] = [
@@ -81,12 +82,12 @@ export function LibraryView({
   onRenameBook,
   onUpdateBookDetails,
   onOpenCategoryManager,
+  onOpenBookChat,
 }: LibraryViewProps) {
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<MaterialType>('All Types');
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [downloadingBookId, setDownloadingBookId] = useState<string | null>(
     null,
   );
@@ -194,7 +195,6 @@ export function LibraryView({
       return;
     }
     onSelectCategory(catId);
-    setMobileFiltersOpen(false);
   };
 
   const activeCategoryObj = visibleCategories.find(
@@ -278,100 +278,88 @@ export function LibraryView({
               >
                 Search
               </button>
+
+              {onOpenBookChat && (
+                <button
+                  type="button"
+                  onClick={onOpenBookChat}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#EBF4EE] dark:bg-[#0D231B] hover:bg-[#DCECE1] dark:hover:bg-[#133327] border border-[#C3E0CC] dark:border-[#1E4A38] text-[#146B3A] dark:text-[#6EE7B7] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#146B3A]"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>AI စာအုပ်ရှာ</span>
+                </button>
+              )}
             </div>
           </form>
 
-          {/* Mobile Quick Category Strip */}
-          <div className="mt-3 lg:hidden flex items-center gap-2 overflow-x-auto pb-1">
+          {/* Horizontal Category Filter Tabs (visible across mobile, tablet, and desktop) */}
+          <div
+            role="tablist"
+            aria-label="စာအုပ်ကဏ္ဍ ရွေးချယ်ရန် Tab များ"
+            className="mt-3.5 pt-3 border-t border-[#EFF2F7] dark:border-[#1E2C4A] flex items-center gap-2 overflow-x-auto pb-1"
+          >
             <button
               type="button"
-              onClick={() => setMobileFiltersOpen((prev) => !prev)}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#D4DBE8] dark:border-[#263759] bg-[#F6F7FA] dark:bg-[#131E36] text-xs font-semibold text-[#131B2E] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              onClick={() => handleCategoryClick('all')}
+              className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] dark:focus-visible:ring-[#60A5FA] ${
+                selectedCategory === 'all'
+                  ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white shadow-xs'
+                  : 'bg-[#F1F5F9] dark:bg-[#131E36] text-[#334155] dark:text-[#CBD5E1] hover:bg-[#E2E8F0] dark:hover:bg-[#1B2A4A] hover:text-[#131B2E] dark:hover:text-white'
+              }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#1E3A8A] dark:text-[#93C5FD]" />
-              <span>ကဏ္ဍများ</span>
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>စာအုပ်အားလုံး</span>
+              <span className="text-[11px] tabular-nums opacity-80">
+                ({books.length})
+              </span>
             </button>
+
+            {visibleCategories.map((cat) => {
+              const isSelected = selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleCategoryClick(cat.id)}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] dark:focus-visible:ring-[#60A5FA] ${
+                    isSelected
+                      ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white shadow-xs'
+                      : 'bg-[#F1F5F9] dark:bg-[#131E36] text-[#334155] dark:text-[#CBD5E1] hover:bg-[#E2E8F0] dark:hover:bg-[#1B2A4A] hover:text-[#131B2E] dark:hover:text-white'
+                  }`}
+                >
+                  <CategoryIcon
+                    name={cat.iconName}
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isSelected
+                        ? 'text-white'
+                        : 'text-[#525E75] dark:text-[#94A3B8]'
+                    }`}
+                  />
+                  <span>{cat.nameMy}</span>
+                  {cat.id !== 'videos' && (
+                    <span className="text-[11px] tabular-nums opacity-80">
+                      ({categoryCounts[cat.id] || 0})
+                    </span>
+                  )}
+                </button>
+              );
+            })}
 
             {isAdmin && onOpenCategoryManager && (
               <button
                 type="button"
                 onClick={onOpenCategoryManager}
-                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#1E3A8A]/40 dark:border-[#60A5FA]/40 bg-[#EFF3FA] dark:bg-[#131E36] text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#1E3A8A]/35 dark:border-[#60A5FA]/35 bg-[#EFF3FA] dark:bg-[#131E36] hover:bg-[#E2E8F5] dark:hover:bg-[#1B2A4A] text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Category Customize</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => handleCategoryClick('all')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                selectedCategory === 'all'
-                  ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white'
-                  : 'bg-[#EFF2F7] dark:bg-[#131E36] text-[#334155] dark:text-[#CBD5E1]'
-              }`}
-            >
-              All Books
-            </button>
-
-            {visibleCategories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => handleCategoryClick(cat.id)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  selectedCategory === cat.id
-                    ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white'
-                    : 'bg-[#EFF2F7] dark:bg-[#131E36] text-[#334155] dark:text-[#CBD5E1]'
-                }`}
-              >
-                {cat.nameMy}
-              </button>
-            ))}
           </div>
-
-          {mobileFiltersOpen && (
-            <div className="mt-3 lg:hidden bg-[#F6F7FA] dark:bg-[#09101E] border border-[#E2E6EE] dark:border-[#1E2C4A] rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleCategoryClick('all')}
-                className={`w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-semibold flex items-center justify-between ${
-                  selectedCategory === 'all'
-                    ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white'
-                    : 'text-[#1E293B] dark:text-[#E2E8F0] hover:bg-white dark:hover:bg-[#131E36]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <LayoutGrid className="w-4 h-4" />
-                  All Books
-                </span>
-                <span className="tabular-nums opacity-80">{books.length}</span>
-              </button>
-              {visibleCategories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => handleCategoryClick(cat.id)}
-                  className={`w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium flex items-center justify-between ${
-                    selectedCategory === cat.id
-                      ? 'bg-[#1E3A8A] dark:bg-[#2563EB] text-white font-semibold'
-                      : 'text-[#1E293B] dark:text-[#E2E8F0] hover:bg-white dark:hover:bg-[#131E36]'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2 truncate">
-                    <CategoryIcon name={cat.iconName} className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{cat.nameMy}</span>
-                  </span>
-                  {cat.id !== 'videos' && (
-                    <span className="tabular-nums opacity-75 ml-2">
-                      {categoryCounts[cat.id] || 0}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </section>
 

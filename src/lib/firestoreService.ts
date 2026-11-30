@@ -3,7 +3,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  enableNetwork,
   onSnapshot,
   orderBy,
   query,
@@ -135,6 +134,7 @@ export function subscribeDuas(onData: (duas: DuaItem[]) => void) {
             transliteration: String(data.transliteration || ''),
             meaningMy: String(data.meaningMy || ''),
             source: String(data.source || ''),
+            audioUrl: typeof data.audioUrl === 'string' ? data.audioUrl : '',
             createdByUid: String(data.createdByUid || ''),
           };
         }),
@@ -463,6 +463,7 @@ export async function createDuaRecord(
 ) {
   const path = 'duas';
   try {
+    const cleanAudioUrl = (payload.audioUrl || '').trim().slice(0, 500);
     await addDoc(collection(db, path), {
       titleMy: payload.titleMy.trim().slice(0, 240),
       titleAr: payload.titleAr.trim().slice(0, 240),
@@ -471,12 +472,50 @@ export async function createDuaRecord(
       transliteration: payload.transliteration.trim().slice(0, 2000),
       meaningMy: payload.meaningMy.trim().slice(0, 4000),
       source: payload.source.trim().slice(0, 200),
+      audioUrl: cleanAudioUrl,
       createdByUid: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateDuaRecord(
+  duaId: string,
+  payload: Partial<Omit<DuaItem, 'id' | 'createdByUid'>>,
+) {
+  const path = `duas/${duaId}`;
+  try {
+    const patch: Record<string, unknown> = {updatedAt: serverTimestamp()};
+    if (payload.titleMy !== undefined) {
+      patch.titleMy = payload.titleMy.trim().slice(0, 240);
+    }
+    if (payload.titleAr !== undefined) {
+      patch.titleAr = payload.titleAr.trim().slice(0, 240);
+    }
+    if (payload.categoryMy !== undefined) {
+      patch.categoryMy = payload.categoryMy;
+    }
+    if (payload.arabic !== undefined) {
+      patch.arabic = payload.arabic.trim().slice(0, 4000);
+    }
+    if (payload.transliteration !== undefined) {
+      patch.transliteration = payload.transliteration.trim().slice(0, 2000);
+    }
+    if (payload.meaningMy !== undefined) {
+      patch.meaningMy = payload.meaningMy.trim().slice(0, 4000);
+    }
+    if (payload.source !== undefined) {
+      patch.source = payload.source.trim().slice(0, 200);
+    }
+    if (payload.audioUrl !== undefined) {
+      patch.audioUrl = payload.audioUrl.trim().slice(0, 500);
+    }
+    await updateDoc(doc(db, 'duas', duaId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -801,7 +840,6 @@ export async function saveCategoryRecord(
   }
 
   try {
-    await enableNetwork(db).catch(() => {});
     if (payload.isExistingDoc) {
       try {
         await updateDoc(docRef, {
@@ -913,7 +951,6 @@ export async function saveFatwaCategoryRecord(
   }
 
   try {
-    await enableNetwork(db).catch(() => {});
     if (payload.isExistingDoc) {
       try {
         await updateDoc(docRef, {

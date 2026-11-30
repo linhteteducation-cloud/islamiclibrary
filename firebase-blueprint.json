@@ -71,6 +71,7 @@
         "transliteration": { "type": "string", "maxLength": 2000 },
         "meaningMy": { "type": "string", "minLength": 1, "maxLength": 4000 },
         "source": { "type": "string", "maxLength": 200 },
+        "audioUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
         "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

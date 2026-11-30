@@ -3,6 +3,7 @@ import {User} from 'firebase/auth';
 import {AdminPanelView} from './components/AdminPanelView';
 import {ArticlesView} from './components/ArticlesView';
 import {BookReaderModal} from './components/BookReaderModal';
+import {BookSearchChatbot} from './components/BookSearchChatbot';
 import {CategoryManagerModal} from './components/CategoryManagerModal';
 import {DownloadToast} from './components/DownloadToast';
 import {DuasView} from './components/DuasView';
@@ -30,6 +31,7 @@ import {
   checkIsAdminUser,
   initFirebaseAuth,
   signInAdminWithGoogleDrive,
+  signInWithGoogleBasic,
   signOutAdmin,
   testFirestoreConnection,
 } from './lib/firebase';
@@ -189,6 +191,7 @@ export default function App() {
   );
   const [adminInitialTab, setAdminInitialTab] = useState<string | null>(null);
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
+  const [bookChatOpen, setBookChatOpen] = useState(false);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(
     DEFAULT_SITE_SETTINGS,
   );
@@ -233,8 +236,12 @@ export default function App() {
       setUser(firebaseUser);
       setDriveToken(token);
       if (firebaseUser) {
-        const adminStatus = await checkIsAdminUser(firebaseUser);
-        setIsAdmin(adminStatus);
+        try {
+          const adminStatus = await checkIsAdminUser(firebaseUser);
+          setIsAdmin(adminStatus);
+        } catch {
+          setIsAdmin(false);
+        }
       } else {
         setIsAdmin(false);
       }
@@ -265,6 +272,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     const unsubBooks = subscribeBooks(isAdmin, setBooks);
     const unsubDuaSlides = subscribeDuaSlides(isAdmin, setDuaSlides);
     if (!isAdmin) {
@@ -280,7 +288,7 @@ export default function App() {
       unsubDuaSlides();
       unsubFatwaQuestions();
     };
-  }, [isAdmin]);
+  }, [authLoading, isAdmin]);
 
   const publishedBooks = books.filter((b) => b.published);
   const publishedDuaSlides = useMemo(
@@ -460,6 +468,13 @@ export default function App() {
   }, [selectedCategory, siteSettings.hiddenCategories]);
 
   const handleSignInGoogle = async () => {
+    const res = await signInWithGoogleBasic();
+    setUser(res.user);
+    const adminStatus = await checkIsAdminUser(res.user);
+    setIsAdmin(adminStatus);
+  };
+
+  const handleConnectGoogleDrive = async () => {
     const res = await signInAdminWithGoogleDrive();
     setUser(res.user);
     setDriveToken(res.accessToken);
@@ -634,6 +649,7 @@ export default function App() {
         pendingFatwaCount={pendingFatwaCount}
         books={isAdmin ? books : publishedBooks}
         onOpenBook={handleOpenBook}
+        onOpenBookChat={() => setBookChatOpen(true)}
       />
 
       <main className="flex-1">
@@ -672,6 +688,7 @@ export default function App() {
             onRenameBook={handleRenameBook}
             onUpdateBookDetails={handleUpdateBookDetails}
             onOpenCategoryManager={() => setCategoryManagerOpen(true)}
+            onOpenBookChat={() => setBookChatOpen(true)}
           />
         )}
 
@@ -713,6 +730,7 @@ export default function App() {
             authLoading={authLoading}
             driveToken={driveToken}
             onSignInGoogle={handleSignInGoogle}
+            onConnectGoogleDrive={handleConnectGoogleDrive}
             onSignOut={handleSignOut}
             books={books}
             categories={mergedCategories}
@@ -757,6 +775,13 @@ export default function App() {
         onSaveCategory={handleSaveCategory}
         onDeleteCategory={handleDeleteCategory}
         onToggleCategoryVisibility={handleToggleCategoryVisibility}
+      />
+
+      <BookSearchChatbot
+        books={isAdmin ? books : publishedBooks}
+        open={bookChatOpen}
+        onOpenChange={setBookChatOpen}
+        onOpenBook={handleOpenBook}
       />
 
       <OfflineIndicator />

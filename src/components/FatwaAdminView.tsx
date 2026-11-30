@@ -21,6 +21,7 @@ import {
   answerFatwaQuestion,
   deleteFatwaQuestionRecord,
 } from '../lib/firestoreService';
+import {formatGoogleSignInError} from '../lib/firebase';
 import {getScriptFontClass} from '../lib/scriptFonts';
 import {
   FatwaCategoryItem,
@@ -74,6 +75,8 @@ export function FatwaAdminView({
   const [confirmDeleteItem, setConfirmDeleteItem] =
     useState<FatwaQuestionItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     let pending = 0;
@@ -158,13 +161,33 @@ export function FatwaAdminView({
           <p className="text-sm text-[#525E75] dark:text-[#94A3B8] leading-relaxed">
             မေးမြန်းထားသော ဖသ်ဝါများနှင့် မေးမြန်းသူ၏ ကိုယ်ရေးအချက်အလက်များကို Admin အကောင့်ဖြင့် ဝင်ရောက်ထားသူများသာ စစ်ဆေးဖြေကြားနိုင်ပါသည်။
           </p>
+          {signInError && (
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 text-left">
+              {signInError}
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => void onSignInGoogle()}
-            className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#1E3A8A] hover:bg-[#172D6B] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+            disabled={isSigningIn}
+            onClick={() => {
+              setSignInError(null);
+              setIsSigningIn(true);
+              void onSignInGoogle()
+                .catch((err) => {
+                  setSignInError(formatGoogleSignInError(err));
+                })
+                .finally(() => {
+                  setIsSigningIn(false);
+                });
+            }}
+            className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#1E3A8A] hover:bg-[#172D6B] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
           >
             <Shield className="w-4 h-4" />
-            <span>Admin Google Account ဖြင့် ဝင်ရောက်ရန်</span>
+            <span>
+              {isSigningIn
+                ? 'ဝင်ရောက်နေပါသည်...'
+                : 'Admin Google Account ဖြင့် ဝင်ရောက်ရန်'}
+            </span>
           </button>
         </div>
       </div>

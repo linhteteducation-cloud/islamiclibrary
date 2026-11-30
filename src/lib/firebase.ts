@@ -9,47 +9,22 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  enableNetwork,
   getDoc,
   getDocFromServer,
   getFirestore,
-  initializeFirestore,
-  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
-function createFirestoreClient(): Firestore {
-  try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalForceLongPolling: true,
-      },
-      firebaseConfig.firestoreDatabaseId,
-    );
-  } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
-}
-
-export const db = createFirestoreClient();
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void enableNetwork(db).catch(() => {});
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      void enableNetwork(db).catch(() => {});
-    }
-  });
-}
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'linhteteducation@gmail.com';
 export const SECOND_BOOTSTRAPPED_ADMIN_EMAIL = 'linhtetitservice@gmail.com';
+
+const basicGoogleProvider = new GoogleAuthProvider();
+basicGoogleProvider.setCustomParameters({prompt: 'select_account'});
 
 const driveProvider = new GoogleAuthProvider();
 driveProvider.addScope('https://www.googleapis.com/auth/drive.file');
@@ -140,6 +115,16 @@ export function initFirebaseAuth(
   });
 }
 
+export async function signInWithGoogleBasic(): Promise<{user: User}> {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, basicGoogleProvider);
+    return {user: result.user};
+  } finally {
+    isSigningIn = false;
+  }
+}
+
 export async function signInAdminWithGoogleDrive(): Promise<{
   user: User;
   accessToken: string;
@@ -156,6 +141,28 @@ export async function signInAdminWithGoogleDrive(): Promise<{
   } finally {
     isSigningIn = false;
   }
+}
+
+export function formatGoogleSignInError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
+    return 'Google ဝင်ရောက်သည့် ဝင်းဒိုးကို ပိတ်လိုက်ပါသည်။ ထပ်မံကြိုးစားပါ။';
+  }
+  if (lower.includes('popup-blocked')) {
+    return 'Browser က Pop-up Window ကို ပိတ်ဆို့ထားပါသည်။ Pop-up ခွင့်ပြုပြီး ထပ်မံကြိုးစားပါ။';
+  }
+  if (lower.includes('unauthorized-domain')) {
+    return 'လက်ရှိ Domain ကို Firebase Authentication -> Authorized domains ထဲတွင် မထည့်ရသေးပါ။';
+  }
+  if (
+    lower.includes('access_denied') ||
+    lower.includes('verification') ||
+    lower.includes('403')
+  ) {
+    return 'Google OAuth Consent Screen သည် Testing အဆင့်တွင် ရှိနေသေးသောကြောင့် ခွင့်ပြုထားသော Test User Gmail များသာ ဝင်ရောက်နိုင်ပါသည်။ Google Cloud Console > OAuth consent screen တွင် ဤ Gmail ကို Test users ထဲထည့်ပါ သို့မဟုတ် Publish App ပြုလုပ်ပါ။';
+  }
+  return msg || 'Google Sign-In မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။';
 }
 
 export function getCachedDriveAccessToken(): string | null {
