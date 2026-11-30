@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
+import {SpeedInsights} from '@vercel/speed-insights/react';
 import {User} from 'firebase/auth';
 import {AdminPanelView} from './components/AdminPanelView';
 import {ArticlesView} from './components/ArticlesView';
@@ -786,6 +787,7 @@ export default function App() {
 
       <OfflineIndicator />
       <DownloadToast />
+      <SpeedInsights />
     </div>
   );
 }
