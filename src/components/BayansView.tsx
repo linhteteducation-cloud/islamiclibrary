@@ -22,6 +22,7 @@ import {
   buildBayanDownloadUrl,
   buildBayanPlaybackUrl,
   isAllowedTeraboxShareUrl,
+  parseTeraboxShareInput,
 } from '../lib/teraboxIntegration';
 import {BayanItem} from '../types/library';
 
@@ -232,6 +233,7 @@ export function BayansView({bayans}: BayansViewProps) {
           handlePlayRelative(1);
         }}
         onError={() => {
+          if (!activeTrackId) return;
           setIsPlaying(false);
           setIsBuffering(false);
           setAudioError(
@@ -349,10 +351,13 @@ export function BayansView({bayans}: BayansViewProps) {
               const isCurrent = activeTrackId === bayan.id;
               const isTrackPlaying = isCurrent && isPlaying;
               const downloadUrl = buildBayanDownloadUrl(bayan);
+              const parsedExternal = parseTeraboxShareInput(
+                bayan.teraboxShareUrl,
+              );
               const externalTeraboxUrl =
                 bayan.sourceType === 'terabox' &&
-                isAllowedTeraboxShareUrl(bayan.teraboxShareUrl)
-                  ? bayan.teraboxShareUrl
+                isAllowedTeraboxShareUrl(parsedExternal.shareUrl)
+                  ? parsedExternal.shareUrl
                   : '';
 
               return (

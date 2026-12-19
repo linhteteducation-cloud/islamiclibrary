@@ -37,6 +37,7 @@ import {
   inferBayanMetadataFromFileName,
   isAllowedTeraboxShareUrl,
   normalizeBayanKey,
+  parseTeraboxShareInput,
   saveTeraboxNdusCookie,
   ScannedTeraboxAudioItem,
   scanTeraboxAudioFolder,
@@ -170,7 +171,8 @@ export function TeraboxBayansAdminTab({
 
   const handleSaveTeraboxStorageSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUrl = folderShareUrl.trim();
+    const parsedFolder = parseTeraboxShareInput(folderShareUrl);
+    const cleanUrl = parsedFolder.shareUrl;
     if (cleanUrl && !isAllowedTeraboxShareUrl(cleanUrl)) {
       onNotice(
         'error',
@@ -191,6 +193,7 @@ export function TeraboxBayansAdminTab({
           DEFAULT_TERABOX_SETTINGS.defaultCategoryMy,
         autoPublish,
       });
+      setFolderShareUrl(cleanUrl);
       if (cleanUrl && !scanShareUrl.trim()) {
         setScanShareUrl(cleanUrl);
       }
@@ -254,7 +257,11 @@ export function TeraboxBayansAdminTab({
   const handleScanTerabox = async (e: React.FormEvent) => {
     e.preventDefault();
     if (scanMode === 'share') {
-      const urlToScan = scanShareUrl.trim() || folderShareUrl.trim();
+      const parsedScan = parseTeraboxShareInput(
+        scanShareUrl.trim() || folderShareUrl.trim(),
+        scanPasscode,
+      );
+      const urlToScan = parsedScan.shareUrl;
       if (!isAllowedTeraboxShareUrl(urlToScan)) {
         onNotice(
           'error',
@@ -262,12 +269,16 @@ export function TeraboxBayansAdminTab({
         );
         return;
       }
+      setScanShareUrl(urlToScan);
+      if (parsedScan.passcode && !scanPasscode.trim()) {
+        setScanPasscode(parsedScan.passcode);
+      }
       setIsScanning(true);
       try {
         const res = await scanTeraboxAudioFolder(user, {
           mode: 'share',
           shareUrl: urlToScan,
-          passcode: scanPasscode.trim() || undefined,
+          passcode: parsedScan.passcode || undefined,
         });
         setScannedSourceUrl(urlToScan);
         const mapped: DraftSyncedTrack[] = res.items.map((item) => {
@@ -465,7 +476,9 @@ export function TeraboxBayansAdminTab({
         description: bayanDescription.trim(),
         sourceType,
         teraboxShareUrl:
-          sourceType === 'terabox' ? bayanTeraboxShareUrl.trim() : '',
+          sourceType === 'terabox'
+            ? parseTeraboxShareInput(bayanTeraboxShareUrl).shareUrl
+            : '',
         teraboxFsId:
           sourceType === 'terabox'
             ? bayanTeraboxFsId.replace(/[^0-9]/g, '')

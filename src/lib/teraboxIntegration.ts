@@ -30,8 +30,15 @@ export interface TeraboxScanResponse {
 const ALLOWED_TERABOX_DOMAINS = [
   'terabox.com',
   '1024terabox.com',
+  '1024tera.com',
+  '1024terabox.app',
   'teraboxapp.com',
   'teraboxlink.com',
+  'terasharelink.com',
+  'teraboxshare.com',
+  'teraboxfiles.com',
+  'terabox1024.com',
+  'tibabox.com',
   'freeterabox.com',
   'nephobox.com',
   'mirrobox.com',
@@ -39,13 +46,33 @@ const ALLOWED_TERABOX_DOMAINS = [
   'teraboxurl.com',
   '4funbox.com',
   'dubox.com',
+  'terabox.app',
 ];
 
+export function parseTeraboxShareInput(
+  rawInput: string,
+  explicitPasscode?: string,
+): {shareUrl: string; passcode: string} {
+  const trimmed = (rawInput || '').trim();
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidateUrl = (urlMatch?.[0] || trimmed).replace(/[),.;]+$/, '').trim();
+  let passcode = (explicitPasscode || '').trim();
+  if (!passcode) {
+    const pwdMatch = trimmed.match(
+      /(?:password|passcode|pwd|pin|code)\s*[:=：]?\s*([a-zA-Z0-9]{2,16})/i,
+    );
+    if (pwdMatch?.[1]) {
+      passcode = pwdMatch[1].trim();
+    }
+  }
+  return {shareUrl: candidateUrl, passcode: passcode.slice(0, 16)};
+}
+
 export function isAllowedTeraboxShareUrl(rawUrl: string): boolean {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) return false;
+  const {shareUrl} = parseTeraboxShareInput(rawUrl);
+  if (!shareUrl) return false;
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(shareUrl);
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     return ALLOWED_TERABOX_DOMAINS.some(
@@ -162,8 +189,9 @@ export function buildBayanPlaybackUrl(bayan: BayanItem): string | null {
       fsId,
       title: bayan.title || 'Bayan',
     });
-    if (bayan.teraboxShareUrl && isAllowedTeraboxShareUrl(bayan.teraboxShareUrl)) {
-      params.set('shareUrl', bayan.teraboxShareUrl);
+    const parsed = parseTeraboxShareInput(bayan.teraboxShareUrl);
+    if (parsed.shareUrl && isAllowedTeraboxShareUrl(parsed.shareUrl)) {
+      params.set('shareUrl', parsed.shareUrl);
     }
     return `/api/terabox/stream?${params.toString()}`;
   }
@@ -181,23 +209,19 @@ export function buildBayanPlaybackUrl(bayan: BayanItem): string | null {
 export function buildBayanDownloadUrl(bayan: BayanItem): string | null {
   if (bayan.sourceType === 'terabox') {
     const fsId = (bayan.teraboxFsId || '').replace(/[^0-9]/g, '');
+    const parsed = parseTeraboxShareInput(bayan.teraboxShareUrl);
     if (fsId) {
       const params = new URLSearchParams({
         fsId,
         title: bayan.title || 'Bayan',
         download: '1',
       });
-      if (
-        bayan.teraboxShareUrl &&
-        isAllowedTeraboxShareUrl(bayan.teraboxShareUrl)
-      ) {
-        params.set('shareUrl', bayan.teraboxShareUrl);
+      if (parsed.shareUrl && isAllowedTeraboxShareUrl(parsed.shareUrl)) {
+        params.set('shareUrl', parsed.shareUrl);
       }
       return `/api/terabox/stream?${params.toString()}`;
     }
-    return isAllowedTeraboxShareUrl(bayan.teraboxShareUrl)
-      ? bayan.teraboxShareUrl
-      : null;
+    return isAllowedTeraboxShareUrl(parsed.shareUrl) ? parsed.shareUrl : null;
   }
 
   const trimmed = (bayan.audioUrl || '').trim();

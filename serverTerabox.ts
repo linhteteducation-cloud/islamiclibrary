@@ -7,8 +7,15 @@ import type {Express, NextFunction, Request, Response} from 'express';
 const TERABOX_ALLOWED_SUFFIXES = [
   'terabox.com',
   '1024terabox.com',
+  '1024tera.com',
+  '1024terabox.app',
   'teraboxapp.com',
   'teraboxlink.com',
+  'terasharelink.com',
+  'teraboxshare.com',
+  'teraboxfiles.com',
+  'terabox1024.com',
+  'tibabox.com',
   'freeterabox.com',
   'nephobox.com',
   'mirrobox.com',
@@ -16,9 +23,18 @@ const TERABOX_ALLOWED_SUFFIXES = [
   'teraboxurl.com',
   '4funbox.com',
   'dubox.com',
+  'duboxcdn.com',
   'teraboxcdn.com',
   'terabox.app',
   'baidupcs.com',
+];
+
+const TERABOX_ACCOUNT_ORIGINS = [
+  'https://dm.1024tera.com',
+  'https://www.1024tera.com',
+  'https://www.terabox.com',
+  'https://www.1024terabox.com',
+  'https://www.terabox.app',
 ];
 
 const AUDIO_EXTENSION_MIME_MAP: Record<string, string> = {
@@ -114,8 +130,28 @@ function sanitizeNdusInput(raw: string): string {
   return candidate;
 }
 
+function parseTeraboxShareInput(
+  rawInput: string,
+  explicitPasscode?: string,
+): {shareUrl: string; passcode: string} {
+  const trimmed = (rawInput || '').trim();
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidateUrl = (urlMatch?.[0] || trimmed).replace(/[),.;]+$/, '').trim();
+  let passcode = (explicitPasscode || '').trim();
+  if (!passcode) {
+    const pwdMatch = trimmed.match(
+      /(?:password|passcode|pwd|pin|code)\s*[:=：]?\s*([a-zA-Z0-9]{2,16})/i,
+    );
+    if (pwdMatch?.[1]) {
+      passcode = pwdMatch[1].trim();
+    }
+  }
+  return {shareUrl: candidateUrl, passcode: passcode.slice(0, 16)};
+}
+
 function extractSurlFromUrl(rawShareUrl: string): string {
-  const parsed = new URL(rawShareUrl.trim());
+  const {shareUrl} = parseTeraboxShareInput(rawShareUrl);
+  const parsed = new URL(shareUrl);
   const paramSurl = parsed.searchParams.get('surl')?.trim();
   if (paramSurl && /^[a-zA-Z0-9_-]{4,80}$/.test(paramSurl)) {
     return paramSurl;
@@ -206,6 +242,9 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
     });
   }
 
+  let cachedAccountOrigin = '';
+  let cachedAccountOriginExpiresAt = 0;
+
   function resolveTeraboxNdus(): {
     ndus: string;
     source: 'saved' | 'env' | 'none';
@@ -215,6 +254,44 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
     const envVal = (process.env.TERABOX_NDUS || '').trim();
     if (envVal) return {ndus: envVal, source: 'env'};
     return {ndus: '', source: 'none'};
+  }
+
+  function clearAccountCaches(): void {
+    dlinkCache.clear();
+    cachedAccountOrigin = '';
+    cachedAccountOriginExpiresAt = 0;
+  }
+
+  async function resolveAccountOrigin(ndus: string): Promise<string> {
+    if (cachedAccountOrigin && cachedAccountOriginExpiresAt > Date.now()) {
+      return cachedAccountOrigin;
+    }
+
+    for (const origin of TERABOX_ACCOUNT_ORIGINS) {
+      try {
+        const probeUrl = `${origin}/api/list?app_id=${TERABOX_APP_ID}&web=1&channel=dubox&clienttype=0&dir=%2F&order=name&num=1&page=1`;
+        const probe = await safeTeraboxFetch(probeUrl, {
+          ndus,
+          timeoutMs: 8_000,
+        });
+        if (!probe.res.ok) {
+          await probe.res.body?.cancel().catch(() => {});
+          continue;
+        }
+        const json = (await probe.res.json().catch(() => null)) as {
+          errno?: number;
+        } | null;
+        if (json && json.errno === 0) {
+          cachedAccountOrigin = origin;
+          cachedAccountOriginExpiresAt = Date.now() + 30 * 60_000;
+          return origin;
+        }
+      } catch {
+        // Try next regional TeraBox shard
+      }
+    }
+
+    return 'https://dm.1024tera.com';
   }
 
   async function safeTeraboxFetch(
@@ -296,10 +373,12 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
 
   async function initShareContext(
     rawShareUrl: string,
-    passcode?: string,
+    explicitPasscode?: string,
   ): Promise<ShareContext> {
+    const parsedShare = parseTeraboxShareInput(rawShareUrl, explicitPasscode);
+    const passcode = parsedShare.passcode;
     const validatedInput = await deps.assertSafeExternalUrl(
-      rawShareUrl,
+      parsedShare.shareUrl,
       isAllowedTeraboxHost,
     );
     const {ndus} = resolveTeraboxNdus();
@@ -567,12 +646,14 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
     ];
     const visited = new Set<string>();
 
+    const accountOrigin = await resolveAccountOrigin(ndus);
+
     while (dirsToScan.length > 0 && items.length < 300) {
       const next = dirsToScan.shift()!;
       if (visited.has(next.dir)) continue;
       visited.add(next.dir);
 
-      const url = `https://www.terabox.com/api/list?app_id=${TERABOX_APP_ID}&web=1&channel=dubox&clienttype=0&dir=${encodeURIComponent(
+      const url = `${accountOrigin}/api/list?app_id=${TERABOX_APP_ID}&web=1&channel=dubox&clienttype=0&dir=${encodeURIComponent(
         next.dir,
       )}&order=name&num=200&page=1`;
       const resWrap = await safeTeraboxFetch(url, {ndus});
@@ -591,6 +672,8 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
       } | null;
 
       if (!json || (json.errno !== 0 && json.errno !== undefined)) {
+        cachedAccountOrigin = '';
+        cachedAccountOriginExpiresAt = 0;
         throw Object.assign(
           new Error(
             `TeraBox Account session မမှန်ကန်ပါ (errno: ${json?.errno ?? 'unknown'})။ ndus cookie အသစ် ပြန်ထည့်ပါ။`,
@@ -634,16 +717,20 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
   }
 
   async function resolveShareDlink(
-    shareUrl: string,
+    rawShareUrl: string,
     fsId: string,
+    explicitPasscode?: string,
   ): Promise<{dlink: string; filename: string}> {
+    const parsedShare = parseTeraboxShareInput(rawShareUrl, explicitPasscode);
+    const shareUrl = parsedShare.shareUrl;
+    const passcode = parsedShare.passcode;
     const cacheKey = `share|${shareUrl}|${fsId}`;
     const cached = dlinkCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return {dlink: cached.dlink, filename: cached.filename};
     }
 
-    const ctx = await initShareContext(shareUrl);
+    const ctx = await initShareContext(shareUrl, passcode);
     const {ndus} = resolveTeraboxNdus();
     const cookieJar = new Map<string, string>();
     for (const pair of ctx.cookies.split(';')) {
@@ -825,25 +912,51 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
       );
     }
 
-    const metaUrl = `https://www.terabox.com/api/filemetas?app_id=${TERABOX_APP_ID}&web=1&channel=dubox&clienttype=0&dlink=1&fsids=${encodeURIComponent(
-      `[${fsId}]`,
-    )}`;
-    const metaRes = await safeTeraboxFetch(metaUrl, {ndus});
-    const metaJson = (await metaRes.res.json().catch(() => null)) as {
-      errno?: number;
-      info?: Array<{dlink?: string; filename?: string}>;
-    } | null;
+    const preferredOrigin = await resolveAccountOrigin(ndus);
+    const originsToTry = Array.from(
+      new Set([preferredOrigin, ...TERABOX_ACCOUNT_ORIGINS]),
+    );
 
-    const info = metaJson?.info?.[0];
-    if (metaJson?.errno === 0 && info?.dlink) {
-      await deps.assertSafeExternalUrl(info.dlink, isAllowedTeraboxHost);
-      const filename = String(info.filename || `Bayan_${fsId}.mp3`).trim();
-      dlinkCache.set(cacheKey, {
-        dlink: info.dlink,
-        filename,
-        expiresAt: Date.now() + 8 * 60_000,
-      });
-      return {dlink: info.dlink, filename};
+    for (const origin of originsToTry) {
+      try {
+        const metaUrl = `${origin}/api/filemetas?app_id=${TERABOX_APP_ID}&web=1&channel=dubox&clienttype=0&dlink=1&fsids=${encodeURIComponent(
+          `[${fsId}]`,
+        )}`;
+        const metaRes = await safeTeraboxFetch(metaUrl, {
+          ndus,
+          timeoutMs: 12_000,
+        });
+        if (!metaRes.res.ok) {
+          await metaRes.res.body?.cancel().catch(() => {});
+          continue;
+        }
+        const metaJson = (await metaRes.res.json().catch(() => null)) as {
+          errno?: number;
+          info?: Array<{
+            dlink?: string;
+            filename?: string;
+            server_filename?: string;
+          }>;
+        } | null;
+
+        const info = metaJson?.info?.[0];
+        if (metaJson?.errno === 0 && info?.dlink) {
+          await deps.assertSafeExternalUrl(info.dlink, isAllowedTeraboxHost);
+          cachedAccountOrigin = origin;
+          cachedAccountOriginExpiresAt = Date.now() + 30 * 60_000;
+          const filename = String(
+            info.server_filename || info.filename || `Bayan_${fsId}.mp3`,
+          ).trim();
+          dlinkCache.set(cacheKey, {
+            dlink: info.dlink,
+            filename,
+            expiresAt: Date.now() + 8 * 60_000,
+          });
+          return {dlink: info.dlink, filename};
+        }
+      } catch {
+        // Try next regional TeraBox shard
+      }
     }
 
     throw Object.assign(
@@ -887,7 +1000,7 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
         }
 
         writeStoredSession({ndus: cleanNdus});
-        dlinkCache.clear();
+        clearAccountCaches();
 
         res.json({
           ndusConfigured: true,
@@ -906,7 +1019,7 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
       try {
         await deps.verifyAdminRequest(req);
         writeStoredSession({ndus: ''});
-        dlinkCache.clear();
+        clearAccountCaches();
         const {ndus, source} = resolveTeraboxNdus();
         res.json({
           ndusConfigured: Boolean(ndus),
@@ -941,27 +1054,34 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
           return;
         }
 
-        const shareUrl =
+        const rawShareInput =
           typeof req.body?.shareUrl === 'string'
             ? req.body.shareUrl.trim()
             : '';
-        const passcode =
+        const explicitPasscode =
           typeof req.body?.passcode === 'string'
             ? req.body.passcode.trim().slice(0, 16)
             : '';
+        const parsedShare = parseTeraboxShareInput(
+          rawShareInput,
+          explicitPasscode,
+        );
 
-        if (!shareUrl) {
+        if (!parsedShare.shareUrl) {
           throw Object.assign(
             new Error('TeraBox Share Link URL ထည့်သွင်းပါ။'),
             {statusCode: 400},
           );
         }
 
-        const scanned = await scanShareAudioFiles(shareUrl, passcode);
+        const scanned = await scanShareAudioFiles(
+          parsedShare.shareUrl,
+          parsedShare.passcode,
+        );
         res.json({
           ok: true,
           mode: 'share',
-          shareUrl,
+          shareUrl: parsedShare.shareUrl,
           shareId: scanned.ctx.shareid,
           uk: scanned.ctx.uk,
           folderTitle: scanned.ctx.folderTitle || 'TeraBox Shared Audio Folder',
@@ -980,7 +1100,7 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
       try {
         const fsId =
           typeof req.query.fsId === 'string' ? req.query.fsId.trim() : '';
-        const shareUrl =
+        const rawShareUrl =
           typeof req.query.shareUrl === 'string'
             ? req.query.shareUrl.trim()
             : '';
@@ -995,20 +1115,53 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
           );
         }
 
+        const parsedShare = rawShareUrl
+          ? parseTeraboxShareInput(rawShareUrl)
+          : {shareUrl: '', passcode: ''};
+        const shareUrl = parsedShare.shareUrl;
+        const {ndus} = resolveTeraboxNdus();
+
+        const isAuthorized = await isAuthorizedAccountFsId(req, fsId);
         let resolved: {dlink: string; filename: string};
-        if (shareUrl) {
+        let usedAccountMode = false;
+
+        // Prefer authenticated filemetas for published Bayans (or Admin) to avoid TeraBox verify_v2 on share downloads
+        if (isAuthorized && ndus) {
+          try {
+            resolved = await resolveAccountDlink(fsId);
+            usedAccountMode = true;
+          } catch (acctErr) {
+            if (!shareUrl) {
+              throw acctErr;
+            }
+            await deps.assertSafeExternalUrl(shareUrl, isAllowedTeraboxHost);
+            resolved = await resolveShareDlink(
+              shareUrl,
+              fsId,
+              parsedShare.passcode,
+            );
+          }
+        } else if (shareUrl) {
           await deps.assertSafeExternalUrl(shareUrl, isAllowedTeraboxHost);
-          resolved = await resolveShareDlink(shareUrl, fsId);
+          resolved = await resolveShareDlink(
+            shareUrl,
+            fsId,
+            parsedShare.passcode,
+          );
         } else {
-          const allowed = await isAuthorizedAccountFsId(req, fsId);
-          if (!allowed) {
+          if (!isAuthorized) {
             throw Object.assign(
               new Error('Forbidden: Track is not published.'),
               {statusCode: 403},
             );
           }
           resolved = await resolveAccountDlink(fsId);
+          usedAccountMode = true;
         }
+
+        const cacheKey = usedAccountMode
+          ? `acct|${fsId}`
+          : `share|${shareUrl}|${fsId}`;
 
         const rangeHeader =
           typeof req.headers.range === 'string' &&
@@ -1016,7 +1169,6 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
             ? req.headers.range.trim()
             : undefined;
 
-        const {ndus} = resolveTeraboxNdus();
         const attemptStream = async (dlinkUrl: string) =>
           safeTeraboxFetch(dlinkUrl, {
             ndus,
@@ -1030,18 +1182,14 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
           streamRes = await attemptStream(resolved.dlink);
           if (!streamRes.res.ok && streamRes.res.status !== 206) {
             await streamRes.res.body?.cancel().catch(() => {});
-            dlinkCache.delete(
-              shareUrl ? `share|${shareUrl}|${fsId}` : `acct|${fsId}`,
-            );
-            const fresh = shareUrl
-              ? await resolveShareDlink(shareUrl, fsId)
-              : await resolveAccountDlink(fsId);
+            dlinkCache.delete(cacheKey);
+            const fresh = usedAccountMode
+              ? await resolveAccountDlink(fsId)
+              : await resolveShareDlink(shareUrl, fsId, parsedShare.passcode);
             streamRes = await attemptStream(fresh.dlink);
           }
         } catch (err) {
-          dlinkCache.delete(
-            shareUrl ? `share|${shareUrl}|${fsId}` : `acct|${fsId}`,
-          );
+          dlinkCache.delete(cacheKey);
           throw err;
         }
 
@@ -1067,9 +1215,7 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
           upstreamContentType === 'application/xhtml+xml'
         ) {
           await streamRes.res.body?.cancel().catch(() => {});
-          dlinkCache.delete(
-            shareUrl ? `share|${shareUrl}|${fsId}` : `acct|${fsId}`,
-          );
+          dlinkCache.delete(cacheKey);
           throw Object.assign(
             new Error(
               'TeraBox stream returned an error page instead of audio bytes.',
@@ -1095,11 +1241,16 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
         const downloadFilename = cleanTitle.toLowerCase().endsWith(`.${ext}`)
           ? cleanTitle
           : `${cleanTitle}.${ext}`;
-        const asciiFilename =
-          downloadFilename
-            .replace(/[^\x20-\x7E]/g, '')
-            .replace(/["\\]/g, '')
-            .trim() || `MML_Bayan_${fsId.slice(0, 8)}.${ext}`;
+        const asciiStem = cleanTitle
+          .replace(/[^\x20-\x7E]/g, '')
+          .replace(/["\\]/g, '')
+          .replace(/\.+$/, '')
+          .trim();
+        const asciiFilename = asciiStem
+          ? asciiStem.toLowerCase().endsWith(`.${ext}`)
+            ? asciiStem
+            : `${asciiStem}.${ext}`
+          : `MML_Bayan_${fsId.slice(0, 8)}.${ext}`;
 
         res.status(streamRes.res.status === 206 ? 206 : 200);
         res.setHeader('Content-Type', contentType);
