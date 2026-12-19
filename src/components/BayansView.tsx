@@ -56,8 +56,14 @@ export function BayansView({bayans}: BayansViewProps) {
   const [playbackRate, setPlaybackRate] = useState<0.75 | 1 | 1.25 | 1.5>(1);
   const [isMuted, setIsMuted] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [downloadingTrackId, setDownloadingTrackId] = useState<string | null>(
+    null,
+  );
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeSrcRef = useRef<string>('');
 
   const categories = useMemo(
     () => [
@@ -119,6 +125,33 @@ export function BayansView({bayans}: BayansViewProps) {
     el.muted = isMuted;
   }, [isMuted]);
 
+  const diagnoseAudioUrlError = async (url: string): Promise<string> => {
+    if (!url.startsWith('/api/terabox/')) {
+      return 'MP3 အသံဖိုင်ကို ဖွင့်၍ မရနိုင်ပါ။ အသံဖိုင် URL ကို စစ်ဆေးပါ။';
+    }
+    try {
+      const res = await fetch(url, {
+        headers: {Range: 'bytes=0-0'},
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const json = (await res.json().catch(() => ({}))) as {error?: string};
+        if (json.error) {
+          return `${json.error} (HTTP ${res.status})`;
+        }
+      }
+      if (res.status === 404 || ct.includes('text/html')) {
+        return 'Server streaming API (/api/terabox/stream) မတွေ့ရှိပါ။ App ကို Refresh သို့မဟုတ် Publish အသစ်ပြန်လုပ်ပေးပါ။';
+      }
+      if (!res.ok && res.status !== 206) {
+        return `TeraBox streaming error (HTTP ${res.status})။ ခဏအကြာ ထပ်မံစမ်းသပ်ပါ။`;
+      }
+      return 'Browser မှ MP3 အသံဖိုင်ကို တိုက်ရိုက်မဖွင့်နိုင်ပါ။ Download ခလုတ်မှတစ်ဆင့် ရယူနားဆင်နိုင်ပါသည်။';
+    } catch {
+      return 'ကွန်ရက်ချိတ်ဆက်မှု အခက်အခဲရှိနေပါသည်။ Internet ကို စစ်ဆေးပြီး ထပ်မံစမ်းသပ်ပါ။';
+    }
+  };
+
   const playTrack = async (track: BayanItem) => {
     const audioEl = audioRef.current;
     const srcUrl = buildBayanPlaybackUrl(track);
@@ -127,15 +160,27 @@ export function BayansView({bayans}: BayansViewProps) {
       return;
     }
 
-    if (activeTrackId === track.id && audioEl) {
+    setDownloadError(null);
+    const shouldReloadSrc =
+      !audioEl ||
+      activeTrackId !== track.id ||
+      activeSrcRef.current !== srcUrl ||
+      Boolean(audioError) ||
+      Boolean(audioEl.error) ||
+      audioEl.readyState === 0;
+
+    if (!shouldReloadSrc && audioEl) {
       setAudioError(null);
       if (audioEl.paused) {
         try {
           setIsBuffering(true);
           await audioEl.play();
-        } catch {
-          setAudioError('အသံဖိုင်ကို ဖွင့်၍ မရနိုင်ပါ။');
+        } catch (err) {
+          const errName =
+            err instanceof Error ? err.name : '';
+          if (errName === 'AbortError') return;
           setIsPlaying(false);
+          setAudioError(await diagnoseAudioUrlError(srcUrl));
         } finally {
           setIsBuffering(false);
         }
@@ -149,23 +194,178 @@ export function BayansView({bayans}: BayansViewProps) {
     setCurrentTime(0);
     setDuration(0);
     setActiveTrackId(track.id);
+    activeSrcRef.current = srcUrl;
     setIsBuffering(true);
 
     if (audioEl) {
+      audioEl.pause();
       audioEl.src = srcUrl;
       audioEl.playbackRate = playbackRate;
       audioEl.muted = isMuted;
-      audioEl.load();
       try {
         await audioEl.play();
-      } catch {
-        setAudioError(
-          'TeraBox သို့မဟုတ် MP3 Server မှ အသံဖိုင်ကို တိုက်ရိုက်ဖွင့်၍ မရပါ။ Download ခလုတ်မှတစ်ဆင့် ရယူနားဆင်နိုင်ပါသည်။',
-        );
+      } catch (err) {
+        const errName = err instanceof Error ? err.name : '';
+        if (errName === 'AbortError') return;
         setIsPlaying(false);
+        if (errName === 'NotAllowedError') {
+          setAudioError(
+            'Browser မှ အသံအလိုအလျောက်ဖွင့်ခြင်းကို ပိတ်ထားပါသည်။ Play ခလုတ်ကို နောက်တစ်ကြိမ် ထပ်နှိပ်ပါ။',
+          );
+        } else {
+          setAudioError(await diagnoseAudioUrlError(srcUrl));
+        }
       } finally {
         setIsBuffering(false);
       }
+    }
+  };
+
+  const buildSafeMp3Filename = (track: BayanItem): string => {
+    const clean = (track.title || 'MML_Bayan')
+      .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    const extMatch = (track.teraboxPath || track.audioUrl || '').match(
+      /\.(mp3|m4a|aac|wav|ogg|opus|flac)(?:\?|$)/i,
+    );
+    const ext = extMatch?.[1]?.toLowerCase() || 'mp3';
+    return clean.toLowerCase().endsWith(`.${ext}`) ? clean : `${clean}.${ext}`;
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    window.setTimeout(() => {
+      anchor.remove();
+      URL.revokeObjectURL(blobUrl);
+    }, 60_000);
+  };
+
+  const handleDownloadTrack = async (track: BayanItem) => {
+    const downloadUrl = buildBayanDownloadUrl(track);
+    if (!downloadUrl) {
+      setDownloadError('ဤဗယာန်အတွက် ဒေါင်းလုဒ်လင့်ခ် မပြည့်စုံသေးပါ။');
+      return;
+    }
+    if (downloadingTrackId) return;
+
+    setDownloadError(null);
+
+    // Direct third-party HTTPS links: let browser open/download natively
+    if (!downloadUrl.startsWith('/api/terabox/')) {
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      window.setTimeout(() => anchor.remove(), 1000);
+      return;
+    }
+
+    const filename = buildSafeMp3Filename(track);
+    const streamUrl = buildBayanPlaybackUrl(track) || downloadUrl;
+    setDownloadingTrackId(track.id);
+    setDownloadProgress(0);
+
+    try {
+      const CHUNK_BYTES = 2 * 1024 * 1024;
+      const parts: BlobPart[] = [];
+      let totalSize: number | null = null;
+      let loadedBytes = 0;
+      let detectedMime = 'audio/mpeg';
+
+      // Probe first 2 MB chunk to learn total size & verify genuine audio bytes
+      const firstRes = await fetch(streamUrl, {
+        headers: {Range: `bytes=0-${CHUNK_BYTES - 1}`},
+      });
+      const firstCt = (firstRes.headers.get('content-type') || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+
+      if (firstCt === 'application/json') {
+        const json = (await firstRes.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(json.error || `Server error (HTTP ${firstRes.status})`);
+      }
+      if (firstCt === 'text/html' || firstRes.status === 404) {
+        throw new Error(
+          'Server streaming API မတွေ့ရှိပါ။ Website ကို Refresh သို့မဟုတ် Publish အသစ်လုပ်ပေးပါ။',
+        );
+      }
+      if (!firstRes.ok && firstRes.status !== 206) {
+        throw new Error(`MP3 ဒေါင်းလုဒ် မအောင်မြင်ပါ (HTTP ${firstRes.status})`);
+      }
+      if (firstCt.startsWith('audio/')) {
+        detectedMime = firstCt;
+      }
+
+      const contentRange = firstRes.headers.get('content-range') || '';
+      const rangeTotalMatch = contentRange.match(/\/(\d+)$/);
+      if (rangeTotalMatch?.[1]) {
+        totalSize = Number(rangeTotalMatch[1]);
+      } else {
+        const cl = Number(firstRes.headers.get('content-length') || '');
+        if (Number.isFinite(cl) && cl > 0) totalSize = cl;
+      }
+
+      const firstBuf = new Uint8Array(await firstRes.arrayBuffer());
+      parts.push(firstBuf);
+      loadedBytes += firstBuf.byteLength;
+      if (totalSize && totalSize > 0) {
+        setDownloadProgress(
+          Math.min(100, Math.round((loadedBytes / totalSize) * 100)),
+        );
+      }
+
+      // Fetch remaining byte chunks when server supports Range (206)
+      while (
+        firstRes.status === 206 &&
+        totalSize !== null &&
+        loadedBytes < totalSize
+      ) {
+        const start = loadedBytes;
+        const end = Math.min(totalSize - 1, start + CHUNK_BYTES - 1);
+        const chunkRes = await fetch(streamUrl, {
+          headers: {Range: `bytes=${start}-${end}`},
+        });
+        const chunkCt = (chunkRes.headers.get('content-type') || '').toLowerCase();
+        if (chunkCt.includes('application/json') || chunkCt.includes('text/html')) {
+          throw new Error('ဒေါင်းလုဒ်ဆွဲနေစဉ် TeraBox link သက်တမ်းကုန်သွားပါသည်။ ထပ်မံကြိုးစားပါ။');
+        }
+        if (!chunkRes.ok && chunkRes.status !== 206) {
+          throw new Error(`MP3 chunk error (HTTP ${chunkRes.status})`);
+        }
+        const buf = new Uint8Array(await chunkRes.arrayBuffer());
+        if (buf.byteLength === 0) break;
+        parts.push(buf);
+        loadedBytes += buf.byteLength;
+        setDownloadProgress(
+          Math.min(100, Math.round((loadedBytes / totalSize) * 100)),
+        );
+      }
+
+      const blob = new Blob(parts, {type: detectedMime});
+      triggerBlobDownload(blob, filename);
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error
+          ? err.message
+          : 'MP3 ဒေါင်းလုဒ်ရယူရာတွင် အမှားဖြစ်ပွားပါသည်။',
+      );
+    } finally {
+      setDownloadingTrackId(null);
+      setDownloadProgress(null);
     }
   };
 
@@ -202,6 +402,7 @@ export function BayansView({bayans}: BayansViewProps) {
       audioEl.removeAttribute('src');
       audioEl.load();
     }
+    activeSrcRef.current = '';
     setActiveTrackId(null);
     setIsPlaying(false);
     setIsBuffering(false);
@@ -215,7 +416,7 @@ export function BayansView({bayans}: BayansViewProps) {
       {/* Hidden shared HTML5 audio engine */}
       <audio
         ref={audioRef}
-        preload="metadata"
+        preload="none"
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
         onLoadedMetadata={(e) => {
@@ -233,12 +434,13 @@ export function BayansView({bayans}: BayansViewProps) {
           handlePlayRelative(1);
         }}
         onError={() => {
-          if (!activeTrackId) return;
+          if (!activeTrackId || !activeSrcRef.current) return;
+          const failedUrl = activeSrcRef.current;
           setIsPlaying(false);
           setIsBuffering(false);
-          setAudioError(
-            'MP3 အသံဖိုင် ဖွင့်ရာတွင် အခက်အခဲ ရှိနေပါသည်။ TeraBox session (သို့) MP3 Link ကို စစ်ဆေးပါ။',
-          );
+          void diagnoseAudioUrlError(failedUrl).then((msg) => {
+            setAudioError(msg);
+          });
         }}
       />
 
@@ -328,6 +530,26 @@ export function BayansView({bayans}: BayansViewProps) {
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {downloadError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs sm:text-sm text-red-800 dark:text-red-200"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+              <p className="break-words">{downloadError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDownloadError(null)}
+              aria-label="သတိပေးချက် ပိတ်ရန်"
+              className="shrink-0 p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/40"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -485,14 +707,28 @@ export function BayansView({bayans}: BayansViewProps) {
                       </button>
 
                       {downloadUrl && (
-                        <a
-                          href={downloadUrl}
-                          download
-                          className="min-h-[42px] px-3.5 py-2 rounded-lg border border-[#D4DBE8] dark:border-[#263759] bg-white dark:bg-[#131E36] hover:bg-[#EFF3FA] dark:hover:bg-[#1A2A4A] text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] inline-flex items-center gap-1.5 transition-colors"
+                        <button
+                          type="button"
+                          disabled={downloadingTrackId !== null}
+                          onClick={() => void handleDownloadTrack(bayan)}
+                          className="min-h-[42px] px-3.5 py-2 rounded-lg border border-[#D4DBE8] dark:border-[#263759] bg-white dark:bg-[#131E36] hover:bg-[#EFF3FA] dark:hover:bg-[#1A2A4A] disabled:opacity-60 text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] inline-flex items-center gap-1.5 transition-colors tabular-nums"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>MP3</span>
-                        </a>
+                          {downloadingTrackId === bayan.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>
+                                {downloadProgress !== null
+                                  ? `${downloadProgress}%`
+                                  : 'ဆွဲနေသည်'}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Download className="w-3.5 h-3.5" />
+                              <span>MP3</span>
+                            </>
+                          )}
+                        </button>
                       )}
 
                       {externalTeraboxUrl && (
@@ -524,20 +760,23 @@ export function BayansView({bayans}: BayansViewProps) {
         >
           <div className="max-w-[1200px] mx-auto px-3 sm:px-6 py-2.5 space-y-1.5">
             {audioError && (
-              <div className="flex items-center justify-between gap-2 text-xs text-amber-200 bg-red-950/60 border border-red-400/30 rounded-md px-2.5 py-1">
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                  <span className="truncate">{audioError}</span>
+              <div className="flex items-center justify-between gap-2 text-xs text-amber-200 bg-red-950/60 border border-red-400/30 rounded-md px-2.5 py-1.5">
+                <span className="inline-flex items-start gap-1.5 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" />
+                  <span className="break-words">{audioError}</span>
                 </span>
                 {activeTrackUrl && (
-                  <a
-                    href={buildBayanDownloadUrl(activeTrack) || activeTrackUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 underline font-semibold text-white"
+                  <button
+                    type="button"
+                    disabled={downloadingTrackId !== null}
+                    onClick={() => void handleDownloadTrack(activeTrack)}
+                    className="shrink-0 underline font-semibold text-white whitespace-nowrap"
                   >
-                    MP3 Download
-                  </a>
+                    {downloadingTrackId === activeTrack.id &&
+                    downloadProgress !== null
+                      ? `${downloadProgress}%`
+                      : 'MP3 Download'}
+                  </button>
                 )}
               </div>
             )}

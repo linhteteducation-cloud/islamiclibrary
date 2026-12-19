@@ -4,6 +4,7 @@ import {
   BookOpen,
   Download,
   FileText,
+  Headphones,
   HeartHandshake,
   Loader2,
   Scale,
@@ -73,6 +74,15 @@ export function HomeView({
   );
   const featuredBooks = books.slice(0, 4);
   const showDuasButton = !siteSettings.hiddenSections.includes('duas');
+  const showBayansButton = !siteSettings.hiddenSections.includes('bayans');
+  const heroActionCount =
+    2 + (showDuasButton ? 1 : 0) + (showBayansButton ? 1 : 0);
+  const heroActionGridClass =
+    heroActionCount === 4
+      ? 'sm:grid-cols-2 lg:grid-cols-4 max-w-4xl'
+      : heroActionCount === 3
+        ? 'sm:grid-cols-3 max-w-3xl'
+        : 'sm:grid-cols-2 max-w-xl';
 
   const handleCategoryCardClick = (id: CategoryId) => {
     if (id === 'videos') {
@@ -123,13 +133,7 @@ export function HomeView({
             {siteSettings.heroDescription}
           </p>
 
-          <div
-            className={`grid grid-cols-1 ${
-              showDuasButton
-                ? 'sm:grid-cols-3 max-w-3xl'
-                : 'sm:grid-cols-2 max-w-xl'
-            } gap-3 mx-auto`}
-          >
+          <div className={`grid grid-cols-1 ${heroActionGridClass} gap-3 mx-auto`}>
             <button
               type="button"
               onClick={() => onNavigate('library')}
@@ -147,6 +151,17 @@ export function HomeView({
               >
                 <HeartHandshake className="w-4 h-4 shrink-0 text-[#E2C792]" />
                 <span>ဒိုအာနှင့်အအ်မာလ်များ</span>
+              </button>
+            )}
+
+            {showBayansButton && (
+              <button
+                type="button"
+                onClick={() => onNavigate('bayans')}
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#B85338] hover:bg-[#9E432B] border border-[#F0947A]/35 text-white font-semibold text-sm shadow-sm whitespace-nowrap transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0947A]"
+              >
+                <Headphones className="w-4 h-4 shrink-0 text-[#FDE68A]" />
+                <span>ဗယာန် MP3 များ</span>
               </button>
             )}
 

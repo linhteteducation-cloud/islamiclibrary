@@ -1257,6 +1257,10 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader(
+          'Access-Control-Expose-Headers',
+          'Content-Range, Content-Length, Accept-Ranges',
+        );
 
         const contentRange = streamRes.res.headers.get('content-range');
         if (contentRange) {
@@ -1273,7 +1277,8 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
           );
         }
 
-        if (!streamRes.res.body) {
+        if (req.method === 'HEAD' || !streamRes.res.body) {
+          await streamRes.res.body?.cancel().catch(() => {});
           res.end();
           return;
         }
@@ -1281,8 +1286,17 @@ export function registerTeraboxRoutes(app: Express, deps: TeraboxDeps): void {
         const nodeStream = Readable.fromWeb(
           streamRes.res.body as unknown as NodeWebReadableStream<Uint8Array>,
         );
-        req.on('close', () => {
-          nodeStream.destroy();
+        nodeStream.on('error', () => {
+          if (!res.headersSent) {
+            res.status(502).end();
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            nodeStream.destroy();
+          }
         });
         nodeStream.pipe(res);
       } catch (err) {
