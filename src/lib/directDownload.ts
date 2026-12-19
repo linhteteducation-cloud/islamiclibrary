@@ -152,6 +152,7 @@ class BackendApiUnavailableError extends Error {
 
 export async function verifyBookPdfSource(
   book: BookItem,
+  signal?: AbortSignal,
 ): Promise<PdfSourceVerification | null> {
   const {fileId, sourceUrl} = resolveBookPdfSource(book);
   if (!fileId && !sourceUrl) {
@@ -165,6 +166,7 @@ export async function verifyBookPdfSource(
   const verifyRes = await fetch(`/api/books/verify?${query.toString()}`, {
     method: 'GET',
     credentials: 'same-origin',
+    signal,
   });
 
   if (verifyRes.status === 404) {
@@ -209,11 +211,13 @@ async function fetchVerifiedPdfChunks(
   options: {
     requirePdfMagicHeader: boolean;
     onProgress: (deltaBytes: number, totalBytes: number | null) => void;
+    signal?: AbortSignal;
   },
 ): Promise<Uint8Array<ArrayBuffer>[]> {
   const res = await fetch(url, {
     method: 'GET',
     credentials,
+    signal: options.signal,
   });
 
   if (res.status === 404) {
@@ -306,11 +310,15 @@ async function fetchChunkedPdfBlob(
   baseQuery: URLSearchParams,
   totalLength: number,
   onProgress: (loadedBytes: number, totalBytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const allParts: Uint8Array<ArrayBuffer>[] = [];
   let totalLoaded = 0;
 
   for (let start = 0; start < totalLength; start += CHUNK_DOWNLOAD_BYTES) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const end = Math.min(totalLength - 1, start + CHUNK_DOWNLOAD_BYTES - 1);
     const chunkQuery = new URLSearchParams(baseQuery);
     chunkQuery.set('start', String(start));
@@ -327,6 +335,7 @@ async function fetchChunkedPdfBlob(
           'same-origin',
           {
             requirePdfMagicHeader: start === 0,
+            signal,
             onProgress: (deltaBytes) => {
               attemptLoaded += deltaBytes;
               onProgress(
@@ -339,7 +348,10 @@ async function fetchChunkedPdfBlob(
         totalLoaded += attemptLoaded;
         break;
       } catch (err) {
-        if (err instanceof BackendApiUnavailableError) {
+        if (
+          err instanceof BackendApiUnavailableError ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
           throw err;
         }
         lastChunkErr = err;
@@ -356,6 +368,64 @@ async function fetchChunkedPdfBlob(
   }
 
   return new Blob(allParts, {type: 'application/pdf'});
+}
+
+export async function loadBookPdfBytesForReader(
+  book: BookItem,
+  options?: {
+    signal?: AbortSignal;
+    onProgress?: (loadedBytes: number, totalBytes: number | null) => void;
+  },
+): Promise<Uint8Array<ArrayBuffer>> {
+  const {fileId, sourceUrl} = resolveBookPdfSource(book);
+  if (!fileId && !sourceUrl) {
+    throw new Error('PDF ဖိုင်လင့်ခ် မတွေ့ရှိပါ။');
+  }
+
+  const verification = await verifyBookPdfSource(book, options?.signal);
+  if (!verification) {
+    throw new BackendApiUnavailableError();
+  }
+
+  const query = new URLSearchParams({
+    title: sanitizeDownloadFilename(book.title),
+  });
+  if (fileId) query.set('fileId', fileId);
+  if (sourceUrl) query.set('url', sourceUrl);
+
+  if (
+    verification.contentLength &&
+    verification.contentLength > CHUNK_DOWNLOAD_BYTES &&
+    verification.supportsRange !== false
+  ) {
+    const blob = await fetchChunkedPdfBlob(
+      query,
+      verification.contentLength,
+      (loaded, total) => options?.onProgress?.(loaded, total),
+      options?.signal,
+    );
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  let singleLoaded = 0;
+  const parts = await fetchVerifiedPdfChunks(
+    `/api/books/download?${query.toString()}`,
+    'same-origin',
+    {
+      requirePdfMagicHeader: true,
+      signal: options?.signal,
+      onProgress: (delta, totalFromHeader) => {
+        singleLoaded += delta;
+        options?.onProgress?.(
+          singleLoaded,
+          verification.contentLength ?? totalFromHeader,
+        );
+      },
+    },
+  );
+
+  const blob = new Blob(parts, {type: 'application/pdf'});
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 function triggerBlobSave(blob: Blob, filename: string): void {

@@ -26,9 +26,19 @@ export const SECOND_BOOTSTRAPPED_ADMIN_EMAIL = 'linhtetitservice@gmail.com';
 const basicGoogleProvider = new GoogleAuthProvider();
 basicGoogleProvider.setCustomParameters({prompt: 'select_account'});
 
+export const GOOGLE_WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/forms.body',
+  'https://www.googleapis.com/auth/forms.body.readonly',
+  'https://www.googleapis.com/auth/forms.responses.readonly',
+] as const;
+
 const driveProvider = new GoogleAuthProvider();
-driveProvider.addScope('https://www.googleapis.com/auth/drive.file');
-driveProvider.addScope('https://www.googleapis.com/auth/drive.readonly');
+for (const scope of GOOGLE_WORKSPACE_SCOPES) {
+  driveProvider.addScope(scope);
+}
 driveProvider.setCustomParameters({prompt: 'consent select_account'});
 
 // In-memory cache ONLY for Google Drive OAuth access token (never localStorage/sessionStorage)
@@ -61,11 +71,51 @@ export interface FirestoreErrorInfo {
   };
 }
 
+let firestoreQuotaExceeded = false;
+const quotaListeners = new Set<(exceeded: boolean) => void>();
+
+export function isFirestoreQuotaError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error && 'code' in error
+      ? String((error as {code?: unknown}).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('free daily read units') ||
+    msg.includes('resource-exhausted')
+  );
+}
+
+export function subscribeFirestoreQuotaExceeded(
+  listener: (exceeded: boolean) => void,
+) {
+  quotaListeners.add(listener);
+  listener(firestoreQuotaExceeded);
+  return () => {
+    quotaListeners.delete(listener);
+  };
+}
+
+function markFirestoreQuotaExceeded() {
+  if (firestoreQuotaExceeded) return;
+  firestoreQuotaExceeded = true;
+  console.warn(
+    'Firestore daily read quota exceeded. Live listeners paused until quota resets tomorrow or billing is upgraded.',
+  );
+  quotaListeners.forEach((listener) => listener(true));
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,
 ): never {
+  if (isFirestoreQuotaError(error)) {
+    markFirestoreQuotaExceeded();
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -87,10 +137,26 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function handleSnapshotError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): void {
+  if (isFirestoreQuotaError(error)) {
+    markFirestoreQuotaExceeded();
+    return;
+  }
+  handleFirestoreError(error, operationType, path);
+}
+
 export async function testFirestoreConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      markFirestoreQuotaExceeded();
+      return;
+    }
     if (
       error instanceof Error &&
       error.message.includes('the client is offline')

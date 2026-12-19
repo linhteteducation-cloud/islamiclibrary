@@ -2,10 +2,13 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {User} from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   BookPlus,
   Bot,
   Check,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Edit3,
   ExternalLink,
@@ -15,8 +18,10 @@ import {
   FolderOpen,
   Globe,
   HardDrive,
+  Headphones,
   ImagePlus,
   Inbox,
+  Info,
   LayoutGrid,
   Link2,
   Loader2,
@@ -40,6 +45,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  ABOUT_HIGHLIGHT_ICON_OPTIONS,
+  COVER_IMAGES,
+  DEFAULT_ABOUT_PAGE_SETTINGS,
   DEFAULT_CONTACT_LINKS,
   DEFAULT_FATWA_CATEGORIES,
   DEFAULT_HERO_DESCRIPTION,
@@ -71,6 +79,7 @@ import {
   markContactMessageRead,
   normalizeSingleContactLink,
   revokeAdminInvite,
+  sanitizeAboutPageSettings,
   saveFatwaCategoryRecord,
   saveSiteSettings,
   saveTelegramSettings,
@@ -113,11 +122,16 @@ import {
 } from '../lib/telegramIntegration';
 import {
   normalizeDuaImageExternalUrl,
+  processAboutImageFile,
   processDuaImageFile,
 } from '../lib/imageUpload';
 import {
+  AboutHighlightCard,
+  AboutHighlightIconName,
+  AboutPageSettings,
   AdminInviteItem,
   ArticleItem,
+  BayanItem,
   BookCategoryId,
   BookItem,
   CategoryItem,
@@ -135,6 +149,8 @@ import {
   VideoItem,
 } from '../types/library';
 import {BookCoverFrame} from './BookCoverFrame';
+import {GoogleFormsAdminTab} from './GoogleFormsAdminTab';
+import {TeraboxBayansAdminTab} from './TeraboxBayansAdminTab';
 
 interface AdminPanelViewProps {
   user: User | null;
@@ -150,6 +166,7 @@ interface AdminPanelViewProps {
   duas: DuaItem[];
   duaSlides: DuaSlideItem[];
   videos: VideoItem[];
+  bayans: BayanItem[];
   articles: ArticleItem[];
   siteSettings: SiteSettings;
   fatwaCategories: FatwaCategoryItem[];
@@ -163,6 +180,7 @@ interface AdminPanelViewProps {
 type AdminTab =
   | 'books'
   | 'import'
+  | 'bayans'
   | 'visibility'
   | 'drive'
   | 'content'
@@ -170,6 +188,8 @@ type AdminTab =
   | 'fatwaCategories'
   | 'messages'
   | 'links'
+  | 'aboutPage'
+  | 'forms'
   | 'settings';
 
 interface PendingDelete {
@@ -202,6 +222,7 @@ export function AdminPanelView({
   duas,
   duaSlides,
   videos,
+  bayans,
   articles,
   siteSettings,
   fatwaCategories,
@@ -332,6 +353,15 @@ export function AdminPanelView({
   const [contactLinksError, setContactLinksError] = useState<string | null>(
     null,
   );
+
+  // About Us page detailed settings draft
+  const [aboutPageDraft, setAboutPageDraft] = useState<AboutPageSettings>(
+    siteSettings.aboutPage ?? DEFAULT_ABOUT_PAGE_SETTINGS,
+  );
+  const [aboutImageUrlInput, setAboutImageUrlInput] = useState('');
+  const [isProcessingAboutImage, setIsProcessingAboutImage] = useState(false);
+  const [isSavingAboutPage, setIsSavingAboutPage] = useState(false);
+  const [aboutPageError, setAboutPageError] = useState<string | null>(null);
 
   // Fatwa categories full CRUD state
   const [fatwaCatNameMy, setFatwaCatNameMy] = useState('');
@@ -465,10 +495,21 @@ export function AdminPanelView({
     setHiddenCategoriesDraft(siteSettings.hiddenCategories);
     setHeroDescDraft(siteSettings.heroDescription);
     setContactLinksDraft(siteSettings.contactLinks ?? DEFAULT_CONTACT_LINKS);
+    const nextAbout = siteSettings.aboutPage ?? DEFAULT_ABOUT_PAGE_SETTINGS;
+    setAboutPageDraft(nextAbout);
+    setAboutImageUrlInput(
+      nextAbout.imageUrl.startsWith('https://') ? nextAbout.imageUrl : '',
+    );
   }, [siteSettings]);
 
   useEffect(() => {
-    if (requestedTab === 'fatwaCategories' || requestedTab === 'duaSlides') {
+    if (
+      requestedTab === 'fatwaCategories' ||
+      requestedTab === 'duaSlides' ||
+      requestedTab === 'aboutPage' ||
+      requestedTab === 'forms' ||
+      requestedTab === 'bayans'
+    ) {
       setActiveTab(requestedTab);
       onClearRequestedTab?.();
     }
@@ -1312,6 +1353,143 @@ export function AdminPanelView({
       showNotice('error', msg);
     } finally {
       setIsSavingContactLinks(false);
+    }
+  };
+
+  const handleAboutImageFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAboutPageError(null);
+    setIsProcessingAboutImage(true);
+    try {
+      const processed = await processAboutImageFile(file);
+      setAboutPageDraft((prev) => ({...prev, imageUrl: processed.imageUrl}));
+      setAboutImageUrlInput('');
+      showNotice(
+        'success',
+        'ကျွန်ုပ်တို့အကြောင်း ပုံကို ပြင်ဆင်ပြီးပါပြီ — “သိမ်းဆည်းမည်” ကို နှိပ်ပါ။',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'ပုံဖိုင် တင်သွင်းရာတွင် အမှားဖြစ်ပေါ်ပါသည်။';
+      setAboutPageError(msg);
+      showNotice('error', msg);
+    } finally {
+      setIsProcessingAboutImage(false);
+    }
+  };
+
+  const handleApplyAboutImageUrl = () => {
+    setAboutPageError(null);
+    try {
+      const normalized = normalizeDuaImageExternalUrl(aboutImageUrlInput);
+      setAboutPageDraft((prev) => ({...prev, imageUrl: normalized}));
+      showNotice('success', 'ပုံ Link ကို ထည့်သွင်းပြီးပါပြီ။');
+    } catch (err) {
+      setAboutPageError(
+        err instanceof Error
+          ? err.message
+          : 'ပုံ Link စစ်ဆေးရာတွင် အမှားဖြစ်ပေါ်ပါသည်။',
+      );
+    }
+  };
+
+  const handleUpdateAboutHighlight = (
+    idx: number,
+    patch: Partial<AboutHighlightCard>,
+  ) => {
+    setAboutPageDraft((prev) => ({
+      ...prev,
+      highlights: prev.highlights.map((card, i) =>
+        i === idx ? {...card, ...patch} : card,
+      ),
+    }));
+  };
+
+  const handleAddAboutHighlight = () => {
+    setAboutPageDraft((prev) => {
+      if (prev.highlights.length >= 6) return prev;
+      return {
+        ...prev,
+        highlights: [
+          ...prev.highlights,
+          {
+            icon: 'sparkles',
+            title: 'ဝန်ဆောင်မှု / ရည်မှန်းချက်အသစ်',
+            description: '',
+          },
+        ],
+      };
+    });
+  };
+
+  const handleMoveAboutHighlight = (idx: number, direction: -1 | 1) => {
+    setAboutPageDraft((prev) => {
+      const target = idx + direction;
+      if (target < 0 || target >= prev.highlights.length) return prev;
+      const next = [...prev.highlights];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return {...prev, highlights: next};
+    });
+  };
+
+  const handleRemoveAboutHighlight = (idx: number) => {
+    setAboutPageDraft((prev) => ({
+      ...prev,
+      highlights: prev.highlights.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleSaveAboutPage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setAboutPageError(null);
+
+    if (!aboutPageDraft.heroTitle.trim()) {
+      setAboutPageError('စာမျက်နှာ ခေါင်းစဉ် (Hero Title) ထည့်သွင်းပါ။');
+      return;
+    }
+    if (!aboutPageDraft.missionTitle.trim()) {
+      setAboutPageError('ပင်မခေါင်းစဉ် (Main Heading) ထည့်သွင်းပါ။');
+      return;
+    }
+    const invalidCardIdx = aboutPageDraft.highlights.findIndex(
+      (c) => !c.title.trim(),
+    );
+    if (invalidCardIdx !== -1) {
+      setAboutPageError(
+        `ကတ်နံပါတ် (${invalidCardIdx + 1}) ၏ ခေါင်းစဉ်ကို ဖြည့်သွင်းပါ (သို့မဟုတ် မလိုအပ်ပါက ဖျက်ပါ)။`,
+      );
+      return;
+    }
+
+    const sanitizedAbout = sanitizeAboutPageSettings(aboutPageDraft);
+    setAboutPageDraft(sanitizedAbout);
+    setIsSavingAboutPage(true);
+    try {
+      await saveSiteSettings(user.uid, {
+        ...siteSettings,
+        aboutPage: sanitizedAbout,
+      });
+      showNotice(
+        'success',
+        '“ကျွန်ုပ်တို့အကြောင်း” စာမျက်နှာ အချက်အလက်များကို Website သို့ Live သိမ်းဆည်းပြီးပါပြီ။',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'ကျွန်ုပ်တို့အကြောင်း ဆက်တင် သိမ်းဆည်းရာတွင် အမှားဖြစ်ပေါ်ပါသည်။';
+      setAboutPageError(msg);
+      showNotice('error', msg);
+    } finally {
+      setIsSavingAboutPage(false);
     }
   };
 
@@ -2453,13 +2631,13 @@ export function AdminPanelView({
                 <span>
                   {isConnectingAuth
                     ? 'ချိတ်ဆက်နေသည်...'
-                    : 'Google Drive ချိတ်ဆက်ရန်'}
+                    : 'Google Drive & Forms ချိတ်ဆက်ရန်'}
                 </span>
               </button>
             ) : (
               <span className="px-3.5 py-2 rounded-lg bg-white/15 border border-white/25 text-xs font-semibold inline-flex items-center gap-1.5">
                 <Check className="w-4 h-4 text-[#E2C792]" />
-                <span>Google Drive ချိတ်ဆက်ပြီး</span>
+                <span>Google Drive &amp; Forms ချိတ်ဆက်ပြီး</span>
               </span>
             )}
 
@@ -2536,6 +2714,11 @@ export function AdminPanelView({
           {[
             {id: 'books' as const, label: `စာအုပ်နှင့် PDF (${books.length})`, icon: BookPlus},
             {id: 'import' as const, label: 'Web Link မှ စာအုပ်ဆွဲတင်ရန်', icon: Globe},
+            {
+              id: 'bayans' as const,
+              label: `ဗယာန် MP3 · TeraBox (${bayans.length})`,
+              icon: Headphones,
+            },
             {id: 'visibility' as const, label: 'ကဏ္ဍဖယ်ထုတ် / ပြသမှု', icon: Sliders},
             {id: 'drive' as const, label: 'Google Drive သိုလှောင်ခန်း', icon: HardDrive},
             {id: 'content' as const, label: 'ဒိုအာ · ဗီဒီယို · ဆောင်းပါး', icon: LayoutGrid},
@@ -2558,6 +2741,16 @@ export function AdminPanelView({
               id: 'links' as const,
               label: 'ဆက်သွယ်ရေးလင့်ခ် (Footer Sync)',
               icon: Link2,
+            },
+            {
+              id: 'aboutPage' as const,
+              label: 'ကျွန်ုပ်တို့အကြောင်း',
+              icon: Info,
+            },
+            {
+              id: 'forms' as const,
+              label: 'Google Forms',
+              icon: ClipboardList,
             },
             {
               id: 'settings' as const,
@@ -5270,6 +5463,521 @@ export function AdminPanelView({
           </div>
         )}
 
+        {/* TAB: ABOUT US PAGE DETAILED SETTINGS */}
+        {activeTab === 'aboutPage' && user && (
+          <form
+            onSubmit={handleSaveAboutPage}
+            className="bg-white dark:bg-[#0D1526] border border-[#E2E8E4] dark:border-[#1E2C4A] rounded-xl p-5 sm:p-7 space-y-6"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#EDF1EE] dark:border-[#1E2C4A] pb-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-lg bg-[#EBF4EE] dark:bg-[#0D231B] text-[#146B3A] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+                  <Info className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#1A241E] dark:text-[#F1F5F9]">
+                    ကျွန်ုပ်တို့အကြောင်း (About Us) စာမျက်နှာ အသေးစိတ်ပြင်ဆင်ရန်
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#4A5850] dark:text-[#94A3B8] mt-0.5 leading-relaxed">
+                    ခေါင်းစဉ်၊ မိတ်ဆက်ပုံရိပ်၊ အသေးစိတ်စာသားများ၊ ခလုတ်စာသားများနှင့် အောက်ပိုင်းဝန်ဆောင်မှုကတ်များကို စိတ်ကြိုက်ပြင်ဆင်ပြီး Live Sync လုပ်နိုင်ပါသည်။
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('about')}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#D4DDD7] dark:border-[#263759] text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] hover:bg-[#EFF3FA] dark:hover:bg-[#131E36] inline-flex items-center gap-1.5"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>စာမျက်နှာ ကြည့်ရန်</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAboutPageError(null);
+                    setAboutPageDraft(DEFAULT_ABOUT_PAGE_SETTINGS);
+                    setAboutImageUrlInput('');
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#D4DDD7] dark:border-[#263759] text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] hover:bg-[#F5F8F6] dark:hover:bg-[#131E36]"
+                >
+                  မူလစာသားများ ပြန်ထည့်ရန်
+                </button>
+              </div>
+            </div>
+
+            {aboutPageError && (
+              <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-xs sm:text-sm text-red-700 dark:text-red-300 leading-relaxed">
+                {aboutPageError}
+              </div>
+            )}
+
+            {/* 1. Hero Header Settings */}
+            <div className="p-4 sm:p-5 rounded-xl bg-[#F8FAF9] dark:bg-[#131E36] border border-[#E2E8E4] dark:border-[#1E2C4A] space-y-4">
+              <h3 className="text-sm font-bold text-[#115E34] dark:text-[#6EE7B7]">
+                ၁။ ထိပ်ပိုင်းခေါင်းစဉ်နှင့် စာတန်း (Page Banner Header)
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="about-hero-title"
+                    className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1.5"
+                  >
+                    စာမျက်နှာ ခေါင်းစဉ် *
+                  </label>
+                  <input
+                    id="about-hero-title"
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={aboutPageDraft.heroTitle}
+                    onChange={(e) =>
+                      setAboutPageDraft((prev) => ({
+                        ...prev,
+                        heroTitle: e.target.value,
+                      }))
+                    }
+                    placeholder="ကျွန်ုပ်တို့အကြောင်း"
+                    className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="about-hero-subtitle"
+                    className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1.5"
+                  >
+                    ခေါင်းစဉ်အောက် စာတန်း (Subtitle)
+                  </label>
+                  <input
+                    id="about-hero-subtitle"
+                    type="text"
+                    maxLength={400}
+                    value={aboutPageDraft.heroSubtitle}
+                    onChange={(e) =>
+                      setAboutPageDraft((prev) => ({
+                        ...prev,
+                        heroSubtitle: e.target.value,
+                      }))
+                    }
+                    placeholder="Myanmar Muslim Library ၏ ရည်မှန်းချက်..."
+                    className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Main Mission Section + Feature Image */}
+            <div className="p-4 sm:p-5 rounded-xl bg-[#F8FAF9] dark:bg-[#131E36] border border-[#E2E8E4] dark:border-[#1E2C4A] space-y-4">
+              <h3 className="text-sm font-bold text-[#115E34] dark:text-[#6EE7B7]">
+                ၂။ ပင်မမိတ်ဆက်ကဏ္ဍနှင့် ပုံရိပ် (Feature Image & Mission)
+              </h3>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-5 space-y-3">
+                  <div className="rounded-xl overflow-hidden aspect-[16/10] bg-[#EFF2F7] dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759]">
+                    <img
+                      src={
+                        aboutPageDraft.imageUrl.trim() ||
+                        COVER_IMAGES.libraryFeature
+                      }
+                      alt="About Preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1E3A8A] dark:bg-[#2563EB] hover:bg-[#172D6B] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {isProcessingAboutImage
+                          ? 'ပုံပြင်ဆင်နေသည်...'
+                          : 'PNG / JPEG ပုံတင်ရန်'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        disabled={isProcessingAboutImage}
+                        onChange={(e) => void handleAboutImageFileSelected(e)}
+                        className="sr-only"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAboutPageDraft((prev) => ({
+                          ...prev,
+                          imageUrl: COVER_IMAGES.libraryFeature,
+                        }));
+                        setAboutImageUrlInput('');
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#D4DDD7] dark:border-[#263759] bg-white dark:bg-[#0D1526] text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] hover:bg-[#EFF3FA] dark:hover:bg-[#1A2A4A]"
+                    >
+                      မူလပုံ ပြန်ထားရန်
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={aboutImageUrlInput}
+                      onChange={(e) => setAboutImageUrlInput(e.target.value)}
+                      placeholder="သို့မဟုတ် https:// ပုံ Link ထည့်ရန်"
+                      className="flex-1 min-h-[38px] px-3 py-1.5 text-xs bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyAboutImageUrl}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#D4DDD7] dark:border-[#263759] bg-white dark:bg-[#0D1526] text-xs font-semibold text-[#1E3A8A] dark:text-[#93C5FD] hover:bg-[#EFF3FA] dark:hover:bg-[#1A2A4A] shrink-0"
+                    >
+                      Link သုံးမည်
+                    </button>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="about-badge-text"
+                        className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                      >
+                        အပေါ်ပိုင်း အညွှန်းစာတန်း (Badge)
+                      </label>
+                      <input
+                        id="about-badge-text"
+                        type="text"
+                        maxLength={120}
+                        value={aboutPageDraft.badgeText}
+                        onChange={(e) =>
+                          setAboutPageDraft((prev) => ({
+                            ...prev,
+                            badgeText: e.target.value,
+                          }))
+                        }
+                        placeholder="Myanmar Muslim Library"
+                        className="w-full min-h-[40px] px-3 py-2 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                      />
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={aboutPageDraft.showActionButtons}
+                          onChange={(e) =>
+                            setAboutPageDraft((prev) => ({
+                              ...prev,
+                              showActionButtons: e.target.checked,
+                            }))
+                          }
+                          className="w-4 h-4 accent-[#146B3A]"
+                        />
+                        <span>အောက်ပိုင်း လမ်းညွှန်ခလုတ်များ ပြသမည်</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="about-mission-title"
+                      className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                    >
+                      ပင်မခေါင်းစဉ် (Main Heading) *
+                    </label>
+                    <input
+                      id="about-mission-title"
+                      type="text"
+                      required
+                      maxLength={240}
+                      value={aboutPageDraft.missionTitle}
+                      onChange={(e) =>
+                        setAboutPageDraft((prev) => ({
+                          ...prev,
+                          missionTitle: e.target.value,
+                        }))
+                      }
+                      placeholder="စစ်မှန်သော အစ္စလာမ့်အသိပညာများကို အခမဲ့ မျှဝေပေးခြင်း"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="about-mission-body"
+                      className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                    >
+                      အသေးစိတ် မိတ်ဆက်စာသား (Enter ခေါက်၍ စာပိုဒ်များခွဲရေးနိုင်ပါသည်)
+                    </label>
+                    <textarea
+                      id="about-mission-body"
+                      rows={5}
+                      maxLength={8000}
+                      value={aboutPageDraft.missionBody}
+                      onChange={(e) =>
+                        setAboutPageDraft((prev) => ({
+                          ...prev,
+                          missionBody: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg leading-relaxed"
+                    />
+                  </div>
+
+                  {aboutPageDraft.showActionButtons && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="about-btn-primary"
+                          className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                        >
+                          ပထမခလုတ် စာသား (စာကြည့်တိုက်သို့)
+                        </label>
+                        <input
+                          id="about-btn-primary"
+                          type="text"
+                          maxLength={80}
+                          value={aboutPageDraft.primaryButtonLabel}
+                          onChange={(e) =>
+                            setAboutPageDraft((prev) => ({
+                              ...prev,
+                              primaryButtonLabel: e.target.value,
+                            }))
+                          }
+                          placeholder="စာကြည့်တိုက်သို့ သွားရန်"
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="about-btn-secondary"
+                          className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                        >
+                          ဒုတိယခလုတ် စာသား (စာပေဖြန့်ချိရေးသို့)
+                        </label>
+                        <input
+                          id="about-btn-secondary"
+                          type="text"
+                          maxLength={80}
+                          value={aboutPageDraft.secondaryButtonLabel}
+                          onChange={(e) =>
+                            setAboutPageDraft((prev) => ({
+                              ...prev,
+                              secondaryButtonLabel: e.target.value,
+                            }))
+                          }
+                          placeholder="စာပေဖြန့်ချိရေး ကြည့်ရန်"
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Feature Highlight Cards */}
+            <div className="p-4 sm:p-5 rounded-xl bg-[#F8FAF9] dark:bg-[#131E36] border border-[#E2E8E4] dark:border-[#1E2C4A] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#115E34] dark:text-[#6EE7B7]">
+                    ၃။ အဓိက ဝန်ဆောင်မှု / အချက်အလက် ကတ်များ ({aboutPageDraft.highlights.length} / 6)
+                  </h3>
+                  <p className="text-xs text-[#5A6860] dark:text-[#94A3B8]">
+                    အိုင်ကွန်၊ ခေါင်းစဉ်နှင့် အသေးစိတ်ရှင်းလင်းချက်များကို စိတ်ကြိုက်ပြင်ဆင်နိုင်ပါသည် (အများဆုံး ၆ ကတ်)။
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={aboutPageDraft.highlights.length >= 6}
+                  onClick={handleAddAboutHighlight}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1E3A8A] dark:bg-[#2563EB] hover:bg-[#172D6B] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>ကတ်အသစ်ထည့်ရန်</span>
+                </button>
+              </div>
+
+              {aboutPageDraft.highlights.length === 0 ? (
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] py-3">
+                  လက်ရှိ ကတ်များ မရှိသေးပါ။ ထည့်သွင်းလိုပါက &ldquo;ကတ်အသစ်ထည့်ရန်&rdquo; ကို နှိပ်ပါ။
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {aboutPageDraft.highlights.map((card, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] rounded-xl p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#1E3A8A] dark:text-[#93C5FD]">
+                          ကတ် #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveAboutHighlight(idx, -1)}
+                            title="အရှေ့သို့ရွှေ့ရန်"
+                            className="p-1.5 rounded border border-[#E2E8E4] dark:border-[#1E2C4A] text-[#525D73] dark:text-[#CBD5E1] disabled:opacity-40 hover:bg-[#F5F8F6] dark:hover:bg-[#131E36]"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === aboutPageDraft.highlights.length - 1}
+                            onClick={() => handleMoveAboutHighlight(idx, 1)}
+                            title="အနောက်သို့ရွှေ့ရန်"
+                            className="p-1.5 rounded border border-[#E2E8E4] dark:border-[#1E2C4A] text-[#525D73] dark:text-[#CBD5E1] disabled:opacity-40 hover:bg-[#F5F8F6] dark:hover:bg-[#131E36]"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAboutHighlight(idx)}
+                            title="ဖျက်ရန်"
+                            className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/60"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#525D73] dark:text-[#94A3B8] mb-1">
+                          အိုင်ကွန် (Icon)
+                        </label>
+                        <select
+                          value={card.icon}
+                          onChange={(e) =>
+                            handleUpdateAboutHighlight(idx, {
+                              icon: e.target.value as AboutHighlightIconName,
+                            })
+                          }
+                          className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-[#F8FAF9] dark:bg-[#131E36] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                        >
+                          {ABOUT_HIGHLIGHT_ICON_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#525D73] dark:text-[#94A3B8] mb-1">
+                          ကတ်ခေါင်းစဉ် *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={160}
+                          value={card.title}
+                          onChange={(e) =>
+                            handleUpdateAboutHighlight(idx, {
+                              title: e.target.value,
+                            })
+                          }
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-[#F8FAF9] dark:bg-[#131E36] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#525D73] dark:text-[#94A3B8] mb-1">
+                          အသေးစိတ် ဖော်ပြချက်
+                        </label>
+                        <textarea
+                          rows={3}
+                          maxLength={1000}
+                          value={card.description}
+                          onChange={(e) =>
+                            handleUpdateAboutHighlight(idx, {
+                              description: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-2 text-xs bg-[#F8FAF9] dark:bg-[#131E36] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg leading-relaxed"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 4. Optional Extended Details Section */}
+            <div className="p-4 sm:p-5 rounded-xl bg-[#F8FAF9] dark:bg-[#131E36] border border-[#E2E8E4] dark:border-[#1E2C4A] space-y-3.5">
+              <div>
+                <h3 className="text-sm font-bold text-[#115E34] dark:text-[#6EE7B7]">
+                  ၄။ ထပ်ဆောင်း အသေးစိတ်ကဏ္ဍ (Optional — သမိုင်းကြောင်း / ရည်ရွယ်ချက် / အဖွဲ့အစည်း)
+                </h3>
+                <p className="text-xs text-[#5A6860] dark:text-[#94A3B8]">
+                  စာကြည့်တိုက်၏ သမိုင်းကြောင်း၊ အယ်ဒီတာအဖွဲ့ သို့မဟုတ် အသေးစိတ်အချက်အလက်များ ထပ်မံထည့်သွင်းလိုပါက ဖြည့်စွက်နိုင်ပါသည် (မပြလိုပါက အလွတ်ထားနိုင်သည်)။
+                </p>
+              </div>
+              <div>
+                <label
+                  htmlFor="about-extra-title"
+                  className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                >
+                  ထပ်ဆောင်းကဏ္ဍ ခေါင်းစဉ်
+                </label>
+                <input
+                  id="about-extra-title"
+                  type="text"
+                  maxLength={240}
+                  value={aboutPageDraft.extraSectionTitle}
+                  onChange={(e) =>
+                    setAboutPageDraft((prev) => ({
+                      ...prev,
+                      extraSectionTitle: e.target.value,
+                    }))
+                  }
+                  placeholder="ဥပမာ - စာကြည့်တိုက် သမိုင်းကြောင်းနှင့် စီစဉ်သူများ"
+                  className="w-full min-h-[40px] px-3.5 py-2 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="about-extra-body"
+                  className="block text-xs font-semibold text-[#35433A] dark:text-[#CBD5E1] mb-1"
+                >
+                  ထပ်ဆောင်းကဏ္ဍ အသေးစိတ်စာသား
+                </label>
+                <textarea
+                  id="about-extra-body"
+                  rows={5}
+                  maxLength={12000}
+                  value={aboutPageDraft.extraSectionBody}
+                  onChange={(e) =>
+                    setAboutPageDraft((prev) => ({
+                      ...prev,
+                      extraSectionBody: e.target.value,
+                    }))
+                  }
+                  placeholder="အသေးစိတ် အကြောင်းအရာများကို ဤနေရာတွင် ရေးသားပါ..."
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0D1526] border border-[#D4DDD7] dark:border-[#263759] text-[#131B2E] dark:text-[#F1F5F9] rounded-lg leading-relaxed"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EDF1EE] dark:border-[#1E2C4A]">
+              <p className="text-xs text-[#5A6860] dark:text-[#94A3B8]">
+                သိမ်းဆည်းပြီးသည်နှင့် “ကျွန်ုပ်တို့အကြောင်း” စာမျက်နှာတွင် ချက်ချင်းပြောင်းလဲသွားပါမည်။
+              </p>
+              <button
+                type="submit"
+                disabled={isSavingAboutPage}
+                className="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#146B3A] hover:bg-[#0F522D] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isSavingAboutPage
+                    ? 'သိမ်းဆည်းနေပါသည်...'
+                    : 'ကျွန်ုပ်တို့အကြောင်း ဆက်တင်သိမ်းဆည်းမည်'}
+                </span>
+              </button>
+            </div>
+          </form>
+        )}
+
         {/* TAB 6: ADMIN & TELEGRAM BOT SETTINGS */}
         {activeTab === 'settings' && user && (
           <div className="space-y-6">
@@ -6005,6 +6713,25 @@ export function AdminPanelView({
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB: GOOGLE FORMS */}
+        {activeTab === 'forms' && (
+          <GoogleFormsAdminTab
+            accessToken={driveToken}
+            isConnectingAuth={isConnectingAuth}
+            onConnectWorkspace={handleConnectGoogleDrive}
+            onNotice={showNotice}
+          />
+        )}
+
+        {/* TAB: MP3 BAYANS & TERABOX SYNC */}
+        {activeTab === 'bayans' && user && (
+          <TeraboxBayansAdminTab
+            user={user}
+            bayans={bayans}
+            onNotice={showNotice}
+          />
         )}
       </section>
 

@@ -12,13 +12,21 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  COVER_IMAGES,
+  DEFAULT_ABOUT_PAGE_SETTINGS,
   DEFAULT_CONTACT_LINKS,
   DEFAULT_FATWA_CATEGORIES,
   DEFAULT_SITE_SETTINGS,
+  DEFAULT_TERABOX_SETTINGS,
 } from '../data/libraryData';
 import {
+  AboutHighlightCard,
+  AboutHighlightIconName,
+  AboutPageSettings,
   AdminInviteItem,
   ArticleItem,
+  BayanItem,
+  BayanSourceType,
   BookItem,
   CategoryIconName,
   CategoryItem,
@@ -33,9 +41,15 @@ import {
   PublishedFatwaItem,
   SiteSettings,
   TelegramSettings,
+  TeraboxSettings,
   VideoItem,
 } from '../types/library';
-import {OperationType, db, handleFirestoreError} from './firebase';
+import {
+  OperationType,
+  db,
+  handleFirestoreError,
+  handleSnapshotError,
+} from './firebase';
 
 function formatTimestamp(ts: unknown): string {
   if (
@@ -112,7 +126,7 @@ export function subscribeBooks(
         );
       onData(items);
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -140,7 +154,7 @@ export function subscribeDuas(onData: (duas: DuaItem[]) => void) {
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -166,7 +180,7 @@ export function subscribeVideos(onData: (videos: VideoItem[]) => void) {
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -193,7 +207,7 @@ export function subscribeArticles(onData: (articles: ArticleItem[]) => void) {
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -290,6 +304,107 @@ export function sanitizeContactLinks(
   };
 }
 
+const ALLOWED_ABOUT_ICONS = new Set<AboutHighlightIconName>([
+  'book-open',
+  'shield-check',
+  'printer',
+  'heart-handshake',
+  'globe',
+  'sparkles',
+  'users',
+  'library',
+]);
+
+function sanitizeAboutImageUrl(raw: unknown): string {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  if (val === COVER_IMAGES.libraryFeature) return val;
+  if (/^https:\/\/[^\s]+$/.test(val) && val.length >= 10 && val.length <= 1000) {
+    return val;
+  }
+  if (
+    val.length >= 30 &&
+    val.length <= 500000 &&
+    (val.startsWith('data:image/png;base64,') ||
+      val.startsWith('data:image/jpeg;base64,') ||
+      val.startsWith('data:image/webp;base64,') ||
+      val.startsWith('data:image/gif;base64,'))
+  ) {
+    return val;
+  }
+  return COVER_IMAGES.libraryFeature;
+}
+
+export function sanitizeAboutPageSettings(
+  raw?: Partial<AboutPageSettings> | null,
+): AboutPageSettings {
+  const src = raw || DEFAULT_ABOUT_PAGE_SETTINGS;
+  const heroTitle =
+    String(src.heroTitle ?? DEFAULT_ABOUT_PAGE_SETTINGS.heroTitle)
+      .trim()
+      .slice(0, 160) || DEFAULT_ABOUT_PAGE_SETTINGS.heroTitle;
+  const missionTitle =
+    String(src.missionTitle ?? DEFAULT_ABOUT_PAGE_SETTINGS.missionTitle)
+      .trim()
+      .slice(0, 240) || DEFAULT_ABOUT_PAGE_SETTINGS.missionTitle;
+
+  const rawHighlights = Array.isArray(src.highlights)
+    ? src.highlights
+    : DEFAULT_ABOUT_PAGE_SETTINGS.highlights;
+
+  const highlights: AboutHighlightCard[] = rawHighlights
+    .slice(0, 6)
+    .map((item) => {
+      const iconRaw = String(item?.icon || 'book-open') as AboutHighlightIconName;
+      const icon: AboutHighlightIconName = ALLOWED_ABOUT_ICONS.has(iconRaw)
+        ? iconRaw
+        : 'book-open';
+      const title = String(item?.title ?? '').trim().slice(0, 160);
+      const description = String(item?.description ?? '').trim().slice(0, 1000);
+      return {icon, title, description};
+    })
+    .filter((card) => Boolean(card.title));
+
+  return {
+    heroTitle,
+    heroSubtitle: String(
+      src.heroSubtitle ?? DEFAULT_ABOUT_PAGE_SETTINGS.heroSubtitle,
+    )
+      .trim()
+      .slice(0, 400),
+    badgeText: String(src.badgeText ?? DEFAULT_ABOUT_PAGE_SETTINGS.badgeText)
+      .trim()
+      .slice(0, 120),
+    missionTitle,
+    missionBody: String(
+      src.missionBody ?? DEFAULT_ABOUT_PAGE_SETTINGS.missionBody,
+    )
+      .trim()
+      .slice(0, 8000),
+    imageUrl: sanitizeAboutImageUrl(
+      src.imageUrl !== undefined ? src.imageUrl : DEFAULT_ABOUT_PAGE_SETTINGS.imageUrl,
+    ),
+    primaryButtonLabel: String(
+      src.primaryButtonLabel ?? DEFAULT_ABOUT_PAGE_SETTINGS.primaryButtonLabel,
+    )
+      .trim()
+      .slice(0, 80),
+    secondaryButtonLabel: String(
+      src.secondaryButtonLabel ??
+        DEFAULT_ABOUT_PAGE_SETTINGS.secondaryButtonLabel,
+    )
+      .trim()
+      .slice(0, 80),
+    showActionButtons:
+      typeof src.showActionButtons === 'boolean'
+        ? src.showActionButtons
+        : DEFAULT_ABOUT_PAGE_SETTINGS.showActionButtons,
+    highlights,
+    extraSectionTitle: String(src.extraSectionTitle ?? '').trim().slice(0, 240),
+    extraSectionBody: String(src.extraSectionBody ?? '').trim().slice(0, 12000),
+  };
+}
+
 export function subscribeSiteSettings(onData: (settings: SiteSettings) => void) {
   const path = 'siteSettings/main';
   return onSnapshot(
@@ -305,6 +420,8 @@ export function subscribeSiteSettings(onData: (settings: SiteSettings) => void) 
       const rawLinks = hasContactLinks
         ? (data.contactLinks as Record<string, unknown>)
         : null;
+      const hasAboutPage =
+        data.aboutPage && typeof data.aboutPage === 'object';
 
       onData({
         hiddenSections: Array.isArray(data.hiddenSections)
@@ -332,9 +449,14 @@ export function subscribeSiteSettings(onData: (settings: SiteSettings) => void) 
               website: String(rawLinks.website ?? ''),
             }
           : DEFAULT_CONTACT_LINKS,
+        aboutPage: hasAboutPage
+          ? sanitizeAboutPageSettings(
+              data.aboutPage as Partial<AboutPageSettings>,
+            )
+          : DEFAULT_ABOUT_PAGE_SETTINGS,
       });
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path),
+    (error) => handleSnapshotError(error, OperationType.GET, path),
   );
 }
 
@@ -361,7 +483,7 @@ export function subscribeContactMessages(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -593,13 +715,27 @@ export async function deleteArticleRecord(articleId: string) {
 export async function saveSiteSettings(uid: string, settings: SiteSettings) {
   const path = 'siteSettings/main';
   try {
+    const safeHiddenSections = Array.isArray(settings.hiddenSections)
+      ? settings.hiddenSections
+          .map((item) => String(item ?? '').trim())
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+    const safeHiddenCategories = Array.isArray(settings.hiddenCategories)
+      ? settings.hiddenCategories
+          .map((item) => String(item ?? '').trim())
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+
     await setDoc(doc(db, 'siteSettings', 'main'), {
-      hiddenSections: settings.hiddenSections.slice(0, 20),
-      hiddenCategories: settings.hiddenCategories.slice(0, 20),
-      driveFolderId: settings.driveFolderId.trim().slice(0, 200),
-      driveFolderName: settings.driveFolderName.trim().slice(0, 120),
-      heroDescription: settings.heroDescription.trim().slice(0, 1000),
+      hiddenSections: safeHiddenSections,
+      hiddenCategories: safeHiddenCategories,
+      driveFolderId: String(settings.driveFolderId ?? '').trim().slice(0, 200),
+      driveFolderName: String(settings.driveFolderName ?? '').trim().slice(0, 120),
+      heroDescription: String(settings.heroDescription ?? '').trim().slice(0, 1000),
       contactLinks: sanitizeContactLinks(settings.contactLinks),
+      aboutPage: sanitizeAboutPageSettings(settings.aboutPage),
       updatedByUid: uid,
       updatedAt: serverTimestamp(),
     });
@@ -673,7 +809,7 @@ export function subscribeAdminInvites(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -747,7 +883,7 @@ export function subscribeTelegramSettings(
         lastUpdateId: Math.max(0, Math.floor(Number(data.lastUpdateId) || 0)),
       });
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path),
+    (error) => handleSnapshotError(error, OperationType.GET, path),
   );
 }
 
@@ -801,7 +937,7 @@ export function subscribeCategories(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -911,7 +1047,7 @@ export function subscribeFatwaCategories(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -1053,7 +1189,7 @@ export function subscribeFatwaQuestions(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -1082,7 +1218,7 @@ export function subscribePublishedFatwas(
         }),
       );
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -1335,7 +1471,7 @@ export function subscribeDuaSlides(
         });
       onData(items);
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path),
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
   );
 }
 
@@ -1426,6 +1562,238 @@ export async function deleteDuaSlideRecord(slideId: string) {
     await deleteDoc(doc(db, 'duaSlides', slideId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------- MP3 Bayans (Audio Lectures) & TeraBox Storage Settings ----------
+
+export function subscribeBayans(
+  includeUnpublished: boolean,
+  onData: (bayans: BayanItem[]) => void,
+) {
+  const path = 'bayans';
+  const q = includeUnpublished
+    ? query(collection(db, path))
+    : query(collection(db, path), where('published', '==', true));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: BayanItem[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const sourceType: BayanSourceType =
+            data.sourceType === 'direct' ? 'direct' : 'terabox';
+          return {
+            id: d.id,
+            title: String(data.title || ''),
+            speaker: String(data.speaker || ''),
+            categoryMy: String(data.categoryMy || ''),
+            duration: String(data.duration || ''),
+            fileSize: String(data.fileSize || ''),
+            description: String(data.description || ''),
+            sourceType,
+            teraboxShareUrl: String(data.teraboxShareUrl || ''),
+            teraboxFsId: String(data.teraboxFsId || ''),
+            teraboxPath: String(data.teraboxPath || ''),
+            audioUrl: String(data.audioUrl || ''),
+            published: Boolean(data.published),
+            sortOrder: Math.max(0, Math.round(Number(data.sortOrder ?? 0))),
+            createdByUid: String(data.createdByUid || ''),
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+        })
+        .sort((a, b) => {
+          if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+          return toTimestampMillis(b.createdAt) - toTimestampMillis(a.createdAt);
+        });
+      onData(items);
+    },
+    (error) => handleSnapshotError(error, OperationType.LIST, path),
+  );
+}
+
+export async function createBayanRecord(
+  uid: string,
+  payload: Omit<BayanItem, 'id' | 'createdByUid' | 'createdAt' | 'updatedAt'>,
+) {
+  const path = 'bayans';
+  const cleanTitle = payload.title.trim().slice(0, 240);
+  const cleanSpeaker = payload.speaker.trim().slice(0, 160);
+  const cleanCategory = payload.categoryMy.trim().slice(0, 120);
+  const cleanFsId = payload.teraboxFsId.replace(/[^0-9]/g, '').slice(0, 64);
+  const cleanShareUrl = payload.teraboxShareUrl.trim().slice(0, 500);
+  const cleanAudioUrl = payload.audioUrl.trim().slice(0, 500);
+
+  if (!cleanTitle) throw new Error('ဗယာန်ခေါင်းစဉ် ထည့်သွင်းပါ။');
+  if (!cleanSpeaker) throw new Error('ဟောကြားသူ (ဆရာ) အမည် ထည့်သွင်းပါ။');
+  if (!cleanCategory) throw new Error('ကဏ္ဍ ရွေးချယ်ပါ။');
+  if (payload.sourceType === 'terabox' && !cleanFsId && !cleanShareUrl) {
+    throw new Error('TeraBox Share Link သို့မဟုတ် File ID ထည့်သွင်းပါ။');
+  }
+  if (payload.sourceType === 'direct' && !/^https:\/\/.+/i.test(cleanAudioUrl)) {
+    throw new Error('MP3 Audio URL သည် မှန်ကန်သော https:// Link ဖြစ်ရပါမည်။');
+  }
+
+  try {
+    const ref = await addDoc(collection(db, path), {
+      title: cleanTitle,
+      speaker: cleanSpeaker,
+      categoryMy: cleanCategory,
+      duration: payload.duration.trim().slice(0, 30),
+      fileSize: payload.fileSize.trim().slice(0, 40),
+      description: payload.description.trim().slice(0, 3000),
+      sourceType: payload.sourceType,
+      teraboxShareUrl: cleanShareUrl,
+      teraboxFsId: cleanFsId,
+      teraboxPath: payload.teraboxPath.trim().slice(0, 400),
+      audioUrl: cleanAudioUrl,
+      published: Boolean(payload.published),
+      sortOrder: Math.max(
+        0,
+        Math.min(10000, Math.round(Number(payload.sortOrder) || 0)),
+      ),
+      createdByUid: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBayanRecord(
+  bayanId: string,
+  payload: Partial<
+    Omit<BayanItem, 'id' | 'createdByUid' | 'createdAt' | 'updatedAt'>
+  >,
+) {
+  const path = `bayans/${bayanId}`;
+  try {
+    const patch: Record<string, unknown> = {updatedAt: serverTimestamp()};
+    if (payload.title !== undefined) {
+      patch.title = payload.title.trim().slice(0, 240);
+    }
+    if (payload.speaker !== undefined) {
+      patch.speaker = payload.speaker.trim().slice(0, 160);
+    }
+    if (payload.categoryMy !== undefined) {
+      patch.categoryMy = payload.categoryMy.trim().slice(0, 120);
+    }
+    if (payload.duration !== undefined) {
+      patch.duration = payload.duration.trim().slice(0, 30);
+    }
+    if (payload.fileSize !== undefined) {
+      patch.fileSize = payload.fileSize.trim().slice(0, 40);
+    }
+    if (payload.description !== undefined) {
+      patch.description = payload.description.trim().slice(0, 3000);
+    }
+    if (payload.sourceType !== undefined) {
+      patch.sourceType = payload.sourceType;
+    }
+    if (payload.teraboxShareUrl !== undefined) {
+      patch.teraboxShareUrl = payload.teraboxShareUrl.trim().slice(0, 500);
+    }
+    if (payload.teraboxFsId !== undefined) {
+      patch.teraboxFsId = payload.teraboxFsId.replace(/[^0-9]/g, '').slice(0, 64);
+    }
+    if (payload.teraboxPath !== undefined) {
+      patch.teraboxPath = payload.teraboxPath.trim().slice(0, 400);
+    }
+    if (payload.audioUrl !== undefined) {
+      patch.audioUrl = payload.audioUrl.trim().slice(0, 500);
+    }
+    if (payload.published !== undefined) {
+      patch.published = Boolean(payload.published);
+    }
+    if (payload.sortOrder !== undefined) {
+      patch.sortOrder = Math.max(
+        0,
+        Math.min(10000, Math.round(Number(payload.sortOrder) || 0)),
+      );
+    }
+    await updateDoc(doc(db, 'bayans', bayanId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBayanRecord(bayanId: string) {
+  const path = `bayans/${bayanId}`;
+  try {
+    await deleteDoc(doc(db, 'bayans', bayanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeTeraboxSettings(
+  onData: (settings: TeraboxSettings) => void,
+) {
+  const path = 'teraboxSettings/main';
+  return onSnapshot(
+    doc(db, 'teraboxSettings', 'main'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_TERABOX_SETTINGS);
+        return;
+      }
+      const data = snap.data();
+      onData({
+        folderShareUrl: String(data.folderShareUrl || ''),
+        folderName: String(
+          data.folderName || DEFAULT_TERABOX_SETTINGS.folderName,
+        ),
+        defaultSpeaker: String(
+          data.defaultSpeaker || DEFAULT_TERABOX_SETTINGS.defaultSpeaker,
+        ),
+        defaultCategoryMy: String(
+          data.defaultCategoryMy || DEFAULT_TERABOX_SETTINGS.defaultCategoryMy,
+        ),
+        autoPublish: data.autoPublish !== false,
+        lastSyncedCount: Math.max(0, Math.round(Number(data.lastSyncedCount) || 0)),
+        lastSyncAtLabel: String(data.lastSyncAtLabel || ''),
+      });
+    },
+    (error) => handleSnapshotError(error, OperationType.GET, path),
+  );
+}
+
+export async function saveTeraboxSettings(
+  uid: string,
+  settings: TeraboxSettings,
+) {
+  const path = 'teraboxSettings/main';
+  const cleanUrl = settings.folderShareUrl.trim().slice(0, 500);
+  if (cleanUrl && !/^https:\/\/.+/i.test(cleanUrl)) {
+    throw new Error('TeraBox Folder Share URL သည် https:// ဖြင့် စတင်ရပါမည်။');
+  }
+  try {
+    await setDoc(doc(db, 'teraboxSettings', 'main'), {
+      folderShareUrl: cleanUrl,
+      folderName:
+        settings.folderName.trim().slice(0, 160) ||
+        DEFAULT_TERABOX_SETTINGS.folderName,
+      defaultSpeaker:
+        settings.defaultSpeaker.trim().slice(0, 160) ||
+        DEFAULT_TERABOX_SETTINGS.defaultSpeaker,
+      defaultCategoryMy:
+        settings.defaultCategoryMy.trim().slice(0, 120) ||
+        DEFAULT_TERABOX_SETTINGS.defaultCategoryMy,
+      autoPublish: Boolean(settings.autoPublish),
+      lastSyncedCount: Math.max(
+        0,
+        Math.min(100000, Math.round(Number(settings.lastSyncedCount) || 0)),
+      ),
+      lastSyncAtLabel: settings.lastSyncAtLabel.trim().slice(0, 80),
+      updatedByUid: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

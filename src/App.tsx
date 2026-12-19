@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {User} from 'firebase/auth';
 import {AdminPanelView} from './components/AdminPanelView';
 import {ArticlesView} from './components/ArticlesView';
+import {BayansView} from './components/BayansView';
 import {BookReaderModal} from './components/BookReaderModal';
 import {BookSearchChatbot} from './components/BookSearchChatbot';
 import {CategoryManagerModal} from './components/CategoryManagerModal';
@@ -33,6 +34,7 @@ import {
   signInAdminWithGoogleDrive,
   signInWithGoogleBasic,
   signOutAdmin,
+  subscribeFirestoreQuotaExceeded,
   testFirestoreConnection,
 } from './lib/firebase';
 import {
@@ -40,6 +42,7 @@ import {
   saveCategoryRecord,
   saveSiteSettings,
   subscribeArticles,
+  subscribeBayans,
   subscribeBooks,
   subscribeCategories,
   subscribeDuas,
@@ -53,6 +56,7 @@ import {
 } from './lib/firestoreService';
 import {
   ArticleItem,
+  BayanItem,
   BookCategoryId,
   BookItem,
   CategoryIconName,
@@ -77,6 +81,7 @@ const VALID_ROUTES: PageRoute[] = [
   'fatwa',
   'fatwa-admin',
   'videos',
+  'bayans',
   'articles',
   'about',
   'publishing',
@@ -178,6 +183,7 @@ export default function App() {
   const [duas, setDuas] = useState<DuaItem[]>([]);
   const [duaSlides, setDuaSlides] = useState<DuaSlideItem[]>([]);
   const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [bayans, setBayans] = useState<BayanItem[]>([]);
   const [articles, setArticles] = useState<ArticleItem[]>([]);
   const [customCategoryDocs, setCustomCategoryDocs] = useState<CategoryItem[]>(
     [],
@@ -192,6 +198,8 @@ export default function App() {
   const [adminInitialTab, setAdminInitialTab] = useState<string | null>(null);
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [bookChatOpen, setBookChatOpen] = useState(false);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(
     DEFAULT_SITE_SETTINGS,
   );
@@ -230,6 +238,9 @@ export default function App() {
   }, [bookmarks]);
 
   useEffect(() => {
+    const unsubQuota = subscribeFirestoreQuotaExceeded(
+      setFirestoreQuotaExceeded,
+    );
     void testFirestoreConnection();
 
     const unsubAuth = initFirebaseAuth(async (firebaseUser, token) => {
@@ -248,31 +259,67 @@ export default function App() {
       setAuthLoading(false);
     });
 
-    return () => unsubAuth();
-  }, []);
-
-  useEffect(() => {
-    const unsubSettings = subscribeSiteSettings(setSiteSettings);
-    const unsubDuas = subscribeDuas(setDuas);
-    const unsubVideos = subscribeVideos(setVideos);
-    const unsubArticles = subscribeArticles(setArticles);
-    const unsubCategories = subscribeCategories(setCustomCategoryDocs);
-    const unsubFatwaCategories = subscribeFatwaCategories(setFatwaCategoryDocs);
-    const unsubPublishedFatwas = subscribePublishedFatwas(setPublishedFatwas);
-
     return () => {
-      unsubSettings();
-      unsubDuas();
-      unsubVideos();
-      unsubArticles();
-      unsubCategories();
-      unsubFatwaCategories();
-      unsubPublishedFatwas();
+      unsubQuota();
+      unsubAuth();
     };
   }, []);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (firestoreQuotaExceeded) return;
+    const unsubSettings = subscribeSiteSettings(setSiteSettings);
+    const unsubCategories = subscribeCategories(setCustomCategoryDocs);
+
+    return () => {
+      unsubSettings();
+      unsubCategories();
+    };
+  }, [firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (firestoreQuotaExceeded) return;
+    if (currentPage !== 'duas' && currentPage !== 'admin') return;
+    return subscribeDuas(setDuas);
+  }, [currentPage, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (firestoreQuotaExceeded) return;
+    if (currentPage !== 'videos' && currentPage !== 'admin') return;
+    return subscribeVideos(setVideos);
+  }, [currentPage, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (authLoading || firestoreQuotaExceeded) return;
+    if (currentPage !== 'bayans' && currentPage !== 'admin') return;
+    return subscribeBayans(isAdmin, setBayans);
+  }, [authLoading, currentPage, isAdmin, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (firestoreQuotaExceeded) return;
+    if (currentPage !== 'articles' && currentPage !== 'admin') return;
+    return subscribeArticles(setArticles);
+  }, [currentPage, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (firestoreQuotaExceeded) return;
+    if (
+      currentPage !== 'fatwa' &&
+      currentPage !== 'fatwa-admin' &&
+      currentPage !== 'admin'
+    ) {
+      return;
+    }
+    return subscribeFatwaCategories(setFatwaCategoryDocs);
+  }, [currentPage, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (firestoreQuotaExceeded) return;
+    if (currentPage !== 'fatwa' && currentPage !== 'admin') return;
+    return subscribePublishedFatwas(setPublishedFatwas);
+  }, [currentPage, firestoreQuotaExceeded]);
+
+  useEffect(() => {
+    if (authLoading || firestoreQuotaExceeded) return;
     const unsubBooks = subscribeBooks(isAdmin, setBooks);
     const unsubDuaSlides = subscribeDuaSlides(isAdmin, setDuaSlides);
     if (!isAdmin) {
@@ -288,9 +335,13 @@ export default function App() {
       unsubDuaSlides();
       unsubFatwaQuestions();
     };
-  }, [authLoading, isAdmin]);
+  }, [authLoading, isAdmin, firestoreQuotaExceeded]);
 
   const publishedBooks = books.filter((b) => b.published);
+  const publishedBayans = useMemo(
+    () => bayans.filter((b) => b.published),
+    [bayans],
+  );
   const publishedDuaSlides = useMemo(
     () => duaSlides.filter((s) => s.published),
     [duaSlides],
@@ -383,6 +434,10 @@ export default function App() {
       title = 'ဗီဒီယိုတရားတော်များ (Videos) | Myanmar Muslim Library';
       description =
         'အစ္စလာမ့်တရားတော်များ၊ ဆွေးနွေးပွဲများနှင့် ပညာပေး ဗီဒီယိုများ — Burmese Islamic Video Lectures.';
+    } else if (currentPage === 'bayans') {
+      title = 'ဗယာန် MP3 တရားတော်များ (MP3 Bayans) | Myanmar Muslim Library';
+      description =
+        'မြန်မာ အစ္စလာမ့်ဗယာန် MP3 တရားတော်များကို အွန်လိုင်းမှ တိုက်ရိုက်နားဆင်နိုင်သလို ဒေါင်းလုဒ်ရယူနိုင်ပါသည်။';
     } else if (currentPage === 'articles') {
       title = 'သတင်းဆောင်းပါးများ (Articles) | Myanmar Muslim Library';
       description =
@@ -652,6 +707,29 @@ export default function App() {
         onOpenBookChat={() => setBookChatOpen(true)}
       />
 
+      {firestoreQuotaExceeded && !quotaBannerDismissed && (
+        <div
+          role="alert"
+          className="bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/80 px-4 py-3 text-sm text-amber-950 dark:text-amber-100"
+        >
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <p className="leading-relaxed">
+              <strong className="font-semibold">
+                Database နေ့စဉ်ဖတ်ရှုမှုကန့်သတ်ချက် (Free Daily Read Quota) ပြည့်သွားပါပြီ။
+              </strong>{' '}
+              မနက်ဖြန်တွင် အလိုအလျောက် ပြန်လည်စတင်ပါမည် သို့မဟုတ် Firebase Console မှ Database Plan ကို Upgrade ပြုလုပ်နိုင်ပါသည်။
+            </p>
+            <button
+              type="button"
+              onClick={() => setQuotaBannerDismissed(true)}
+              className="self-start sm:self-center shrink-0 px-3 py-1 rounded-md border border-amber-300 dark:border-amber-700 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors"
+            >
+              ပိတ်ရန်
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1">
         {currentPage === 'home' && (
           <HomeView
@@ -716,8 +794,19 @@ export default function App() {
           />
         )}
         {currentPage === 'videos' && <VideosView videos={videos} />}
+        {currentPage === 'bayans' && <BayansView bayans={publishedBayans} />}
         {currentPage === 'articles' && <ArticlesView articles={articles} />}
-        {currentPage === 'about' && <AboutView onNavigate={handleNavigate} />}
+        {currentPage === 'about' && (
+          <AboutView
+            onNavigate={handleNavigate}
+            aboutSettings={siteSettings.aboutPage}
+            isAdmin={isAdmin}
+            onEditAbout={() => {
+              setAdminInitialTab('aboutPage');
+              handleNavigate('admin');
+            }}
+          />
+        )}
         {currentPage === 'publishing' && (
           <PublishingView onNavigate={handleNavigate} />
         )}
@@ -738,6 +827,7 @@ export default function App() {
             duas={duas}
             duaSlides={duaSlides}
             videos={videos}
+            bayans={bayans}
             articles={articles}
             siteSettings={siteSettings}
             fatwaCategories={activeFatwaCategories}

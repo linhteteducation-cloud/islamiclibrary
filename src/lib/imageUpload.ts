@@ -86,6 +86,7 @@ function stripFileExtension(filename: string): string {
 
 export async function processDuaImageFile(
   file: File,
+  maxChars = MAX_DATA_URL_CHARS,
 ): Promise<ProcessedDuaImage> {
   const detectedMime = inferMimeFromFile(file);
   if (!detectedMime || detectedMime === 'url') {
@@ -97,12 +98,13 @@ export async function processDuaImageFile(
   const titleSuggestion = stripFileExtension(file.name) || 'ဒိုအာပုံရိပ်';
 
   // Fast path: If already safely within Firestore size budget, keep pixel-identical original file!
-  if (file.size <= 540_000) {
+  const rawByteBudget = Math.floor((maxChars * 3) / 4) - 4096;
+  if (file.size <= rawByteBudget) {
     const rawUrl = normalizeDataUrlMime(
       await readFileAsDataUrl(file),
       detectedMime,
     );
-    if (rawUrl.length <= MAX_DATA_URL_CHARS) {
+    if (rawUrl.length <= maxChars) {
       return {
         imageUrl: rawUrl,
         mimeType: detectedMime,
@@ -115,7 +117,7 @@ export async function processDuaImageFile(
 
   if (detectedMime === 'image/gif') {
     throw new Error(
-      'GIF ဖိုင်အရွယ်အစား 540 KB ထက် ကျော်လွန်နေပါသည်။ ပိုမိုသေးငယ်သော GIF သို့မဟုတ် PNG/JPEG ကို ရွေးချယ်ပါ။',
+      `GIF ဖိုင်အရွယ်အစား ${Math.round(rawByteBudget / 1024)} KB ထက် ကျော်လွန်နေပါသည်။ ပိုမိုသေးငယ်သော GIF သို့မဟုတ် PNG/JPEG ကို ရွေးချယ်ပါ။`,
     );
   }
 
@@ -140,7 +142,7 @@ export async function processDuaImageFile(
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const candidate = canvas.toDataURL('image/png');
-        if (candidate.length <= MAX_DATA_URL_CHARS) {
+        if (candidate.length <= maxChars) {
           return {
             imageUrl: candidate,
             mimeType: 'image/png',
@@ -162,7 +164,7 @@ export async function processDuaImageFile(
           const candidate = canvas.toDataURL('image/webp', quality);
           if (
             candidate.startsWith('data:image/webp;base64,') &&
-            candidate.length <= MAX_DATA_URL_CHARS
+            candidate.length <= maxChars
           ) {
             return {
               imageUrl: candidate,
@@ -193,7 +195,7 @@ export async function processDuaImageFile(
 
       for (const quality of [0.88, 0.78, 0.68, 0.56]) {
         const candidate = canvas.toDataURL(targetMime, quality);
-        if (candidate.length <= MAX_DATA_URL_CHARS) {
+        if (candidate.length <= maxChars) {
           return {
             imageUrl: candidate,
             mimeType: targetMime,
@@ -211,6 +213,12 @@ export async function processDuaImageFile(
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+export async function processAboutImageFile(
+  file: File,
+): Promise<ProcessedDuaImage> {
+  return processDuaImageFile(file, 480_000);
 }
 
 export function normalizeDuaImageExternalUrl(rawUrl: string): string {

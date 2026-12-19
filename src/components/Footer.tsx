@@ -82,6 +82,17 @@ export function Footer({onNavigate, siteSettings}: FooterProps) {
                   </button>
                 </li>
               )}
+              {isVisible('bayans') && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('bayans')}
+                    className="hover:text-white transition-colors py-0.5"
+                  >
+                    ဗယာန် MP3 တရားတော်များ
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 

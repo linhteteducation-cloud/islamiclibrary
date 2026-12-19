@@ -1,9 +1,12 @@
 import {
+  AboutHighlightIconName,
+  AboutPageSettings,
   CategoryIconName,
   CategoryItem,
   FatwaCategoryItem,
   FooterContactLinks,
   SiteSettings,
+  TeraboxSettings,
 } from '../types/library';
 
 export const COVER_IMAGES = {
@@ -24,6 +27,56 @@ export const DEFAULT_CONTACT_LINKS: FooterContactLinks = {
   website: '',
 };
 
+export const DEFAULT_ABOUT_PAGE_SETTINGS: AboutPageSettings = {
+  heroTitle: 'ကျွန်ုပ်တို့အကြောင်း',
+  heroSubtitle:
+    'Myanmar Muslim Library ၏ ရည်မှန်းချက်နှင့် စာပေထိန်းသိမ်းရေး လုပ်ငန်းစဉ်များ',
+  badgeText: 'Myanmar Muslim Library',
+  missionTitle: 'စစ်မှန်သော အစ္စလာမ့်အသိပညာများကို အခမဲ့ မျှဝေပေးခြင်း',
+  missionBody:
+    'ဤအွန်လိုင်းစာကြည့်တိုက်သည် မြန်မာမွတ်စလင်မ် ပညာရှင်ကြီးများ၊ စာရေးဆရာများနှင့် ဘာသာပြန်သူများ ပြုစုခဲ့သော ကုရ်အာန်သဖ်စီးရ်၊ အဲဟ်လေဗိုက်သ် (အ.စ) ၏ ဟဒီးစ်တော်များ၊ သမိုင်း၊ ရှရီအသ်ဥပဒေနှင့် လစဉ်ထုတ် စာစောင်များကို Google Drive PDF စနစ်ဖြင့် စနစ်တကျ သိမ်းဆည်းမျှဝေပေးနေသော ဒစ်ဂျစ်တယ်စာကြည့်တိုက် ဖြစ်ပါသည်။',
+  imageUrl: COVER_IMAGES.libraryFeature,
+  primaryButtonLabel: 'စာကြည့်တိုက်သို့ သွားရန်',
+  secondaryButtonLabel: 'စာပေဖြန့်ချိရေး ကြည့်ရန်',
+  showActionButtons: true,
+  highlights: [
+    {
+      icon: 'book-open',
+      title: 'အခမဲ့ လေ့လာဖတ်ရှုနိုင်မှု',
+      description:
+        'မည်သည့် PDF စာအုပ်နှင့် စာစောင်ကိုမဆို PC နှင့် ဖုန်းများမှ အချိန်မရွေး ဖတ်ရှုဒေါင်းလုဒ်ရယူနိုင်ပါသည်။',
+    },
+    {
+      icon: 'shield-check',
+      title: 'Google Drive သိုလှောင်မှု',
+      description:
+        'PDF စာအုပ်ဖိုင်များကို Google Drive တွင် လုံခြုံစွာ သိမ်းဆည်းထားသဖြင့် မြန်ဆန်စွာ ဖတ်ရှုနိုင်ပါသည်။',
+    },
+    {
+      icon: 'printer',
+      title: 'စနစ်တကျ စီမံခန့်ခွဲမှု',
+      description:
+        'Admin Panel မှတစ်ဆင့် စာအုပ်များနှင့် ကဏ္ဍများကို အချိန်နှင့်တစ်ပြေးညီ စီမံထိန်းသိမ်းပေးပါသည်။',
+    },
+  ],
+  extraSectionTitle: '',
+  extraSectionBody: '',
+};
+
+export const ABOUT_HIGHLIGHT_ICON_OPTIONS: {
+  id: AboutHighlightIconName;
+  label: string;
+}[] = [
+  {id: 'book-open', label: 'စာအုပ် (Book Open)'},
+  {id: 'shield-check', label: 'လုံခြုံရေး / ယုံကြည်စိတ်ချမှု'},
+  {id: 'printer', label: 'စီမံခန့်ခွဲမှု / ပုံနှိပ်'},
+  {id: 'heart-handshake', label: 'ကူညီမျှဝေမှု / မေတ္တာ'},
+  {id: 'globe', label: 'အွန်လိုင်း / ကမ္ဘာတစ်ဝှမ်း'},
+  {id: 'sparkles', label: 'အထူးဝန်ဆောင်မှု'},
+  {id: 'users', label: 'အဖွဲ့အစည်း / ပညာရှင်များ'},
+  {id: 'library', label: 'စာကြည့်တိုက်'},
+];
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   hiddenSections: [],
   hiddenCategories: [],
@@ -31,16 +84,39 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   driveFolderName: 'Myanmar Muslim Library PDFs',
   heroDescription: DEFAULT_HERO_DESCRIPTION,
   contactLinks: DEFAULT_CONTACT_LINKS,
+  aboutPage: DEFAULT_ABOUT_PAGE_SETTINGS,
 };
 
 export const MANAGEABLE_SECTIONS: {id: string; label: string}[] = [
   {id: 'duas', label: 'ဒိုအာများ (Duas)'},
+  {id: 'bayans', label: 'ဗယာန် MP3 (Bayans)'},
   {id: 'videos', label: 'ဗီဒီယိုများ (Videos)'},
   {id: 'articles', label: 'သတင်းဆောင်းပါးများ (Articles)'},
   {id: 'about', label: 'ကျွန်ုပ်တို့အကြောင်း (About Us)'},
   {id: 'publishing', label: 'စာပေဖြန့်ချိရေး (Publishing)'},
   {id: 'contact', label: 'ဆက်သွယ်ရန် (Contact)'},
 ];
+
+export const BAYAN_CATEGORIES: string[] = [
+  'ကုရ်အာန်နှင့် သဖ်စီးရ်',
+  'ဟဒီးစ်နှင့် စီရဟ်',
+  'အကီဒဟ်နှင့် အီမာန်',
+  'ဖိကဟ်နှင့် အိဗာဒသ်',
+  'ကိုယ်ကျင့်တရားနှင့် အခ်လာက်',
+  'မိသားစုနှင့် လူငယ်ရေးရာ',
+  'ရမဿွာန်နှင့် အခါသမယများ',
+  'အထွေထွေ ဗယာန်တရားတော်',
+];
+
+export const DEFAULT_TERABOX_SETTINGS: TeraboxSettings = {
+  folderShareUrl: '',
+  folderName: 'Myanmar Muslim Library Bayans (MP3)',
+  defaultSpeaker: 'အစ္စလာမ့်ဓမ္မကထိက',
+  defaultCategoryMy: 'အထွေထွေ ဗယာန်တရားတော်',
+  autoPublish: true,
+  lastSyncedCount: 0,
+  lastSyncAtLabel: '',
+};
 
 export const CATEGORIES: CategoryItem[] = [
   {

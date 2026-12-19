@@ -11,6 +11,8 @@
 - `/fatwaCategories` allows public reads and strictly Admin-only writes/deletes.
 - `/duaSlides` allows public reads only for `published == true` slides and restricts `imageUrl` to `https://` or safe PNG/JPEG/WebP/GIF base64 payloads (`<= 850KB`), with Admin-only writes/deletes.
 - `/duas` allows optional `audioUrl` restricted strictly to empty string or valid `https://` URLs (`<= 500` chars).
+- `/bayans` allows public reads only when `published == true` (or `isAdmin()`), requires strict HTTPS URLs for `teraboxShareUrl` / `audioUrl` and numeric `teraboxFsId`, and restricts create/update/delete strictly to `isAdmin()`.
+- `/teraboxSettings` stores non-secret TeraBox Drive folder and sync metadata strictly readable and writable only by `isAdmin()`. No session cookies or secrets are ever stored in Firestore.
 - `createdAt` and `uploadedByUid` / `createdByUid` are immutable after creation; `createdAt` and `updatedAt` must equal `request.time`.
 
 ## 2. Adversarial Test Payloads ("Dirty Dozen")

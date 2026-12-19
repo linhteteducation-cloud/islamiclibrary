@@ -195,6 +195,59 @@ service cloud.firestore {
         isOptionalHttpsUrl(links.website);
     }
 
+    function isValidAboutImage(val) {
+      return val is string && (
+        val == '' ||
+        (val.size() <= 300 && val.matches('^/[a-zA-Z0-9_./\\-]+$')) ||
+        (val.size() >= 10 && val.size() <= 1000 && val.matches('^https://.*$')) ||
+        (val.size() >= 30 && val.size() <= 500000 && (
+          val[0:22] == 'data:image/png;base64,' ||
+          val[0:23] == 'data:image/jpeg;base64,' ||
+          val[0:23] == 'data:image/webp;base64,' ||
+          val[0:22] == 'data:image/gif;base64,'
+        ))
+      );
+    }
+
+    function isValidAboutHighlight(card) {
+      return card is map &&
+        card.keys().hasAll(['icon', 'title', 'description']) &&
+        card.keys().hasOnly(['icon', 'title', 'description']) &&
+        card.icon in [
+          'book-open', 'shield-check', 'printer', 'heart-handshake',
+          'globe', 'sparkles', 'users', 'library'
+        ] &&
+        card.title is string && card.title.size() >= 1 && card.title.size() <= 160 &&
+        card.description is string && card.description.size() <= 1000;
+    }
+
+    function isValidAboutPage(about) {
+      return about is map &&
+        about.keys().hasAll([
+          'heroTitle', 'heroSubtitle', 'badgeText', 'missionTitle', 'missionBody',
+          'imageUrl', 'primaryButtonLabel', 'secondaryButtonLabel', 'showActionButtons',
+          'highlights', 'extraSectionTitle', 'extraSectionBody'
+        ]) &&
+        about.keys().hasOnly([
+          'heroTitle', 'heroSubtitle', 'badgeText', 'missionTitle', 'missionBody',
+          'imageUrl', 'primaryButtonLabel', 'secondaryButtonLabel', 'showActionButtons',
+          'highlights', 'extraSectionTitle', 'extraSectionBody'
+        ]) &&
+        about.heroTitle is string && about.heroTitle.size() >= 1 && about.heroTitle.size() <= 160 &&
+        about.heroSubtitle is string && about.heroSubtitle.size() <= 400 &&
+        about.badgeText is string && about.badgeText.size() <= 120 &&
+        about.missionTitle is string && about.missionTitle.size() >= 1 && about.missionTitle.size() <= 240 &&
+        about.missionBody is string && about.missionBody.size() <= 8000 &&
+        isValidAboutImage(about.imageUrl) &&
+        about.primaryButtonLabel is string && about.primaryButtonLabel.size() <= 80 &&
+        about.secondaryButtonLabel is string && about.secondaryButtonLabel.size() <= 80 &&
+        about.showActionButtons is bool &&
+        about.highlights is list && about.highlights.size() <= 6 &&
+        (about.highlights.size() == 0 || isValidAboutHighlight(about.highlights[0])) &&
+        about.extraSectionTitle is string && about.extraSectionTitle.size() <= 240 &&
+        about.extraSectionBody is string && about.extraSectionBody.size() <= 12000;
+    }
+
     function isValidSiteSettings(data) {
       return data.keys().hasAll([
         'hiddenSections', 'hiddenCategories', 'driveFolderId',
@@ -202,7 +255,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'hiddenSections', 'hiddenCategories', 'driveFolderId',
-        'driveFolderName', 'heroDescription', 'contactLinks',
+        'driveFolderName', 'heroDescription', 'contactLinks', 'aboutPage',
         'updatedByUid', 'updatedAt'
       ]) &&
       data.hiddenSections is list && data.hiddenSections.size() <= 20 &&
@@ -213,6 +266,7 @@ service cloud.firestore {
       data.driveFolderName is string && data.driveFolderName.size() <= 120 &&
       data.heroDescription is string && data.heroDescription.size() <= 1000 &&
       (!('contactLinks' in data) || isValidContactLinks(data.contactLinks)) &&
+      (!('aboutPage' in data) || isValidAboutPage(data.aboutPage)) &&
       data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
       data.updatedAt is timestamp;
     }
@@ -401,6 +455,59 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidBayan(data) {
+      return data.keys().hasAll([
+        'title', 'speaker', 'categoryMy', 'duration', 'fileSize', 'description',
+        'sourceType', 'teraboxShareUrl', 'teraboxFsId', 'teraboxPath', 'audioUrl',
+        'published', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'speaker', 'categoryMy', 'duration', 'fileSize', 'description',
+        'sourceType', 'teraboxShareUrl', 'teraboxFsId', 'teraboxPath', 'audioUrl',
+        'published', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+      data.speaker is string && data.speaker.size() >= 1 && data.speaker.size() <= 160 &&
+      data.categoryMy is string && data.categoryMy.size() >= 1 && data.categoryMy.size() <= 120 &&
+      data.duration is string && data.duration.size() <= 30 &&
+      data.fileSize is string && data.fileSize.size() <= 40 &&
+      data.description is string && data.description.size() <= 3000 &&
+      data.sourceType in ['terabox', 'direct'] &&
+      data.teraboxShareUrl is string && (data.teraboxShareUrl == '' || isValidHttpsUrl(data.teraboxShareUrl)) &&
+      data.teraboxFsId is string && data.teraboxFsId.size() <= 64 && data.teraboxFsId.matches('^[0-9]*$') &&
+      data.teraboxPath is string && data.teraboxPath.size() <= 400 &&
+      data.audioUrl is string && (data.audioUrl == '' || isValidHttpsUrl(data.audioUrl)) &&
+      (
+        (data.sourceType == 'terabox' && (data.teraboxFsId.size() >= 1 || isValidHttpsUrl(data.teraboxShareUrl))) ||
+        (data.sourceType == 'direct' && isValidHttpsUrl(data.audioUrl))
+      ) &&
+      data.published is bool &&
+      data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+      data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTeraboxSettings(data) {
+      return data.keys().hasAll([
+        'folderShareUrl', 'folderName', 'defaultSpeaker', 'defaultCategoryMy',
+        'autoPublish', 'lastSyncedCount', 'lastSyncAtLabel', 'updatedByUid', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'folderShareUrl', 'folderName', 'defaultSpeaker', 'defaultCategoryMy',
+        'autoPublish', 'lastSyncedCount', 'lastSyncAtLabel', 'updatedByUid', 'updatedAt'
+      ]) &&
+      data.folderShareUrl is string && (data.folderShareUrl == '' || isValidHttpsUrl(data.folderShareUrl)) &&
+      data.folderName is string && data.folderName.size() <= 160 &&
+      data.defaultSpeaker is string && data.defaultSpeaker.size() <= 160 &&
+      data.defaultCategoryMy is string && data.defaultCategoryMy.size() <= 120 &&
+      data.autoPublish is bool &&
+      data.lastSyncedCount is int && data.lastSyncedCount >= 0 && data.lastSyncedCount <= 100000 &&
+      data.lastSyncAtLabel is string && data.lastSyncAtLabel.size() <= 80 &&
+      data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+      data.updatedAt is timestamp;
+    }
+
     // Startup connection check path
     match /test/connection {
       allow get: if true;
@@ -493,7 +600,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'hiddenSections', 'hiddenCategories', 'driveFolderId',
-          'driveFolderName', 'heroDescription', 'contactLinks',
+          'driveFolderName', 'heroDescription', 'contactLinks', 'aboutPage',
           'updatedByUid', 'updatedAt'
         ]);
       allow delete: if isValidId(settingId) && isAdmin();
@@ -658,6 +765,43 @@ service cloud.firestore {
           'title', 'caption', 'imageUrl', 'mimeType', 'sortOrder', 'published', 'updatedAt'
         ]);
       allow delete: if isValidId(slideId) && isAdmin();
+    }
+
+    // MP3 Bayan audio lectures (Public read when published, strictly Admin write)
+    match /bayans/{bayanId} {
+      allow get: if isValidId(bayanId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isValidId(bayanId) && isAdmin() && isValidBayan(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bayanId) && isAdmin() && isValidBayan(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'speaker', 'categoryMy', 'duration', 'fileSize', 'description',
+          'sourceType', 'teraboxShareUrl', 'teraboxFsId', 'teraboxPath', 'audioUrl',
+          'published', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isValidId(bayanId) && isAdmin();
+    }
+
+    // TeraBox Drive non-secret folder and sync settings (strictly Admin-only)
+    match /teraboxSettings/{settingId} {
+      allow get: if isValidId(settingId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && isAdmin() && isValidTeraboxSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() && isValidTeraboxSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'folderShareUrl', 'folderName', 'defaultSpeaker', 'defaultCategoryMy',
+          'autoPublish', 'lastSyncedCount', 'lastSyncAtLabel', 'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(settingId) && isAdmin();
     }
   }
 }

@@ -7,6 +7,7 @@ import type {ReadableStream as NodeWebReadableStream} from 'node:stream/web';
 import {GoogleGenAI, Type} from '@google/genai';
 import express from 'express';
 import type {NextFunction, Request, Response} from 'express';
+import {registerTeraboxRoutes} from './serverTerabox.ts';
 
 function resolveListenPort(isProductionMode: boolean): number {
   const eqArg = process.argv.find((arg) => arg.startsWith('--port='));
@@ -1326,6 +1327,7 @@ async function startServer() {
       cleanPath.startsWith('/.data') ||
       cleanPath.startsWith('/.env') ||
       cleanPath === '/server.ts' ||
+      cleanPath === '/serverterabox.ts' ||
       cleanPath === '/firestore.rules' ||
       cleanPath === '/firebase-blueprint.json'
     ) {
@@ -1365,6 +1367,7 @@ async function startServer() {
       {loc: `${origin}/duas`, changefreq: 'weekly', priority: '0.8'},
       {loc: `${origin}/fatwa`, changefreq: 'weekly', priority: '0.8'},
       {loc: `${origin}/videos`, changefreq: 'weekly', priority: '0.8'},
+      {loc: `${origin}/bayans`, changefreq: 'weekly', priority: '0.85'},
       {loc: `${origin}/articles`, changefreq: 'weekly', priority: '0.8'},
       {loc: `${origin}/publishing`, changefreq: 'monthly', priority: '0.6'},
       {loc: `${origin}/about`, changefreq: 'monthly', priority: '0.6'},
@@ -2722,6 +2725,14 @@ async function startServer() {
       }
     },
   );
+
+  // ---------- TeraBox Drive MP3 Sync & Audio Streaming ----------
+  registerTeraboxRoutes(app, {
+    dataDir: TELEGRAM_DATA_DIR,
+    verifyAdminRequest,
+    assertSafeExternalUrl,
+    getFirebaseConfig,
+  });
 
   // ---------- Gemini AI Book Search Chatbot ----------
 

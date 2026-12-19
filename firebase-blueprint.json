@@ -176,6 +176,37 @@
             "website"
           ]
         },
+        "aboutPage": {
+          "type": "object",
+          "properties": {
+            "heroTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+            "heroSubtitle": { "type": "string", "maxLength": 400 },
+            "badgeText": { "type": "string", "maxLength": 120 },
+            "missionTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+            "missionBody": { "type": "string", "maxLength": 8000 },
+            "imageUrl": { "type": "string", "maxLength": 500000 },
+            "primaryButtonLabel": { "type": "string", "maxLength": 80 },
+            "secondaryButtonLabel": { "type": "string", "maxLength": 80 },
+            "showActionButtons": { "type": "boolean" },
+            "highlights": { "type": "array" },
+            "extraSectionTitle": { "type": "string", "maxLength": 240 },
+            "extraSectionBody": { "type": "string", "maxLength": 12000 }
+          },
+          "required": [
+            "heroTitle",
+            "heroSubtitle",
+            "badgeText",
+            "missionTitle",
+            "missionBody",
+            "imageUrl",
+            "primaryButtonLabel",
+            "secondaryButtonLabel",
+            "showActionButtons",
+            "highlights",
+            "extraSectionTitle",
+            "extraSectionBody"
+          ]
+        },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -421,6 +452,74 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Bayan": {
+      "title": "Bayan",
+      "description": "MP3 Islamic audio lecture (Bayan) synced from TeraBox Drive or linked via HTTPS MP3 URL",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "speaker": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "categoryMy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "duration": { "type": "string", "maxLength": 30 },
+        "fileSize": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "sourceType": { "type": "string", "enum": ["terabox", "direct"] },
+        "teraboxShareUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "teraboxFsId": { "type": "string", "maxLength": 64, "pattern": "^[0-9]*$" },
+        "teraboxPath": { "type": "string", "maxLength": 400 },
+        "audioUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "published": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "speaker",
+        "categoryMy",
+        "duration",
+        "fileSize",
+        "description",
+        "sourceType",
+        "teraboxShareUrl",
+        "teraboxFsId",
+        "teraboxPath",
+        "audioUrl",
+        "published",
+        "sortOrder",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeraboxSettings": {
+      "title": "TeraboxSettings",
+      "description": "Non-secret TeraBox Drive storage folder and MP3 Bayan sync settings (Admin-only)",
+      "type": "object",
+      "properties": {
+        "folderShareUrl": { "type": "string", "maxLength": 500, "pattern": "^(|https://.*)$" },
+        "folderName": { "type": "string", "maxLength": 160 },
+        "defaultSpeaker": { "type": "string", "maxLength": 160 },
+        "defaultCategoryMy": { "type": "string", "maxLength": 120 },
+        "autoPublish": { "type": "boolean" },
+        "lastSyncedCount": { "type": "integer" },
+        "lastSyncAtLabel": { "type": "string", "maxLength": 80 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "folderShareUrl",
+        "folderName",
+        "defaultSpeaker",
+        "defaultCategoryMy",
+        "autoPublish",
+        "lastSyncedCount",
+        "lastSyncAtLabel",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -479,6 +578,14 @@
     "/duaSlides/{slideId}": {
       "schema": { "$ref": "#/entities/DuaSlide" },
       "description": "Sliding Dua image cards (PNG, JPEG, WebP, GIF, URL) displayed on the Home page"
+    },
+    "/bayans/{bayanId}": {
+      "schema": { "$ref": "#/entities/Bayan" },
+      "description": "MP3 Bayan audio lectures stored in TeraBox Drive or via direct HTTPS audio links"
+    },
+    "/teraboxSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/TeraboxSettings" },
+      "description": "Admin-only TeraBox Drive sync configuration without session secrets"
     }
   }
 }

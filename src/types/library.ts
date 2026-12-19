@@ -5,6 +5,7 @@ export type PageRoute =
   | 'fatwa'
   | 'fatwa-admin'
   | 'videos'
+  | 'bayans'
   | 'articles'
   | 'about'
   | 'publishing'
@@ -128,6 +129,37 @@ export interface FooterContactLinks {
   website: string;
 }
 
+export type AboutHighlightIconName =
+  | 'book-open'
+  | 'shield-check'
+  | 'printer'
+  | 'heart-handshake'
+  | 'globe'
+  | 'sparkles'
+  | 'users'
+  | 'library';
+
+export interface AboutHighlightCard {
+  icon: AboutHighlightIconName;
+  title: string;
+  description: string;
+}
+
+export interface AboutPageSettings {
+  heroTitle: string;
+  heroSubtitle: string;
+  badgeText: string;
+  missionTitle: string;
+  missionBody: string;
+  imageUrl: string;
+  primaryButtonLabel: string;
+  secondaryButtonLabel: string;
+  showActionButtons: boolean;
+  highlights: AboutHighlightCard[];
+  extraSectionTitle: string;
+  extraSectionBody: string;
+}
+
 export interface SiteSettings {
   hiddenSections: string[];
   hiddenCategories: string[];
@@ -135,6 +167,7 @@ export interface SiteSettings {
   driveFolderName: string;
   heroDescription: string;
   contactLinks?: FooterContactLinks;
+  aboutPage?: AboutPageSettings;
 }
 
 export interface ContactMessageItem {
@@ -240,3 +273,36 @@ export interface DuaSlideItem {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type BayanSourceType = 'terabox' | 'direct';
+
+export interface BayanItem {
+  id: string;
+  title: string;
+  speaker: string;
+  categoryMy: string;
+  duration: string;
+  fileSize: string;
+  description: string;
+  sourceType: BayanSourceType;
+  teraboxShareUrl: string;
+  teraboxFsId: string;
+  teraboxPath: string;
+  audioUrl: string;
+  published: boolean;
+  sortOrder: number;
+  createdByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TeraboxSettings {
+  folderShareUrl: string;
+  folderName: string;
+  defaultSpeaker: string;
+  defaultCategoryMy: string;
+  autoPublish: boolean;
+  lastSyncedCount: number;
+  lastSyncAtLabel: string;
+}
+

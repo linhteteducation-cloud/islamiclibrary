@@ -20,6 +20,7 @@ const ALL_NAV_ITEMS: {id: PageRoute; label: string}[] = [
   {id: 'home', label: 'မူလစာမျက်နှာ'},
   {id: 'library', label: 'စာကြည့်တိုက်'},
   {id: 'duas', label: 'ဒိုအာများ'},
+  {id: 'bayans', label: 'ဗယာန် MP3'},
   {id: 'videos', label: 'ဗီဒီယိုများ'},
   {id: 'articles', label: 'သတင်းဆောင်းပါးများ'},
 ];
